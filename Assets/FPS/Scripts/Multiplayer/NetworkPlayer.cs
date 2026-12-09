@@ -89,9 +89,16 @@ namespace Unity.FPS.Multiplayer
                 if (m_CharacterController != null)
                     m_CharacterController.SuppressDeathEvent = true;
 
+                // A downed player keeps watching the fight through a free-fly camera.
+                if (GetComponent<SpectatorController>() == null)
+                    gameObject.AddComponent<SpectatorController>();
+
                 Health localHealth = GetComponent<Health>();
                 if (localHealth != null)
+                {
                     localHealth.OnDie += ReportDownToServer;
+                    localHealth.OnDie += BeginSpectating;
+                }
             }
             else
             {
@@ -106,6 +113,17 @@ namespace Unity.FPS.Multiplayer
                         serverHealth.OnDamaged += ForwardDamageToOwner;
                 }
             }
+        }
+
+        /// <summary>Owner: hands the camera to the free-fly spectator while this player is down.</summary>
+        void BeginSpectating()
+        {
+            if (!IsOwner)
+                return;
+
+            SpectatorController spectator = GetComponent<SpectatorController>();
+            if (spectator != null)
+                spectator.Begin();
         }
 
         /// <summary>Owner: tells the server this player is down so it can count eliminations.</summary>
@@ -195,6 +213,12 @@ namespace Unity.FPS.Multiplayer
         {
             if (!IsOwner)
                 return;
+
+            // Take the camera back from the spectator before the character controller
+            // starts steering it again.
+            SpectatorController spectator = GetComponent<SpectatorController>();
+            if (spectator != null)
+                spectator.End();
 
             Health health = GetComponent<Health>();
             if (health != null)

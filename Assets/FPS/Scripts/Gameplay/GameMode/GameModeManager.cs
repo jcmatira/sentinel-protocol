@@ -127,6 +127,13 @@ namespace Unity.FPS.Gameplay
         /// </summary>
         public bool NetworkedMode { get; set; }
 
+        /// <summary>
+        /// True while a best-of-5 match runs (set by the network session whenever the level
+        /// has a RoundManager). Round outcomes then show a round banner instead of the
+        /// mission banner - the mission banner only appears when the match itself is over.
+        /// </summary>
+        public bool BestOfFive { get; set; }
+
         /// <summary>Applies the server's authoritative mission state to a client.</summary>
         public void ApplyNetworkState(float timeRemaining, int kills, int score)
         {
@@ -148,9 +155,13 @@ namespace Unity.FPS.Gameplay
             {
                 string killRule = ScorePerKill + " pts & +" + TimeBonusPerKill.ToString("0.#") + "s per kill";
                 string restrictions = DisableSprint ? "no sprint" : "sprint allowed";
+                string roundRule = BestOfFive
+                    ? "\nBEST OF " + (RoundManager.RoundsToWin * 2 - 1) +
+                      "   first to " + RoundManager.RoundsToWin
+                    : string.Empty;
 
                 return "RULES  " + killRule + "  ·  " + restrictions + "\n" +
-                       "WIN  all bots down     LOSE  death or 00:00";
+                       "WIN  all bots down     LOSE  death or 00:00" + roundRule;
             }
         }
 
@@ -295,7 +306,9 @@ namespace Unity.FPS.Gameplay
                 PlayerPrefs.Save();
             }
 
-            if (m_Hud != null)
+            // In a best-of-5 the round banner comes from the RoundManager the moment the
+            // phase flips to RoundEnd, so the mission banner is reserved for the match end.
+            if (m_Hud != null && !BestOfFive)
                 m_Hud.ShowEnd(true, "All hostile bots destroyed", Score);
         }
 
@@ -333,7 +346,7 @@ namespace Unity.FPS.Gameplay
             CurrentOutcome = (Outcome) outcome;
             Reason = (EndReason) reason;
 
-            if (m_Hud == null)
+            if (m_Hud == null || BestOfFive)
                 return;
 
             if (CurrentOutcome == Outcome.Victory)
@@ -349,6 +362,33 @@ namespace Unity.FPS.Gameplay
             }
         }
 
+        /// <summary>
+        /// Shows the round result banner at the end of a best-of-5 round. Called by the
+        /// RoundManager on both roles, so the server and the clients always show the same
+        /// text. When the round also decided the match, the mission banner is shown instead.
+        /// </summary>
+        public void ShowRoundEndBanner(bool matchOver, bool playersWon, int playerWins, int botWins)
+        {
+            if (m_Hud == null || !BestOfFive)
+                return;
+
+            string reason = CurrentOutcome == Outcome.Victory
+                ? "All hostile bots destroyed"
+                : Reason == EndReason.TimeExpired
+                    ? "The clock ran out."
+                    : "Your squad was eliminated.";
+
+            if (matchOver)
+            {
+                m_Hud.ShowEnd(playersWon, reason + "   ·   MATCH " + playerWins + " - " + botWins,
+                    Score);
+            }
+            else
+            {
+                m_Hud.ShowRoundResult(playersWon, reason, playerWins, botWins);
+            }
+        }
+
         void Defeat(EndReason reason)
         {
             if (!IsAuthoritative || !IsRunning)
@@ -357,7 +397,7 @@ namespace Unity.FPS.Gameplay
             CurrentOutcome = Outcome.Defeat;
             Reason = reason;
 
-            if (m_Hud != null)
+            if (m_Hud != null && !BestOfFive)
             {
                 string subtitle = reason == EndReason.TimeExpired
                     ? "The clock ran out."
@@ -369,6 +409,7 @@ namespace Unity.FPS.Gameplay
             {
                 // The stock GameFlowManager already knows how to lose: it listens for this event,
                 // fades to black and loads LoseScene. Reuse it instead of duplicating scene loading.
+                // During a best-of-5 the network session holds the transition until the match is over.
                 EventManager.Broadcast(Events.PlayerDeathEvent);
             }
         }

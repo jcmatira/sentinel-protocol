@@ -31,6 +31,15 @@ namespace Unity.FPS.Game
 
         public bool GameIsEnding { get; private set; }
 
+        /// <summary>
+        /// Set by a network session while a best-of-5 match is running. Round-end events
+        /// (all bots destroyed, squad wiped, timeout) must not load the win/lose scene yet:
+        /// the server releases the hold and calls <see cref="EndGame"/> once the match is
+        /// actually over. Scenes without a network session never set it, so single-player
+        /// behaviour is unchanged.
+        /// </summary>
+        public bool HoldSceneTransitions { get; set; }
+
         float m_TimeLoadEndGameScene;
         string m_SceneToLoad;
 
@@ -75,8 +84,12 @@ namespace Unity.FPS.Game
         void OnAllObjectivesCompleted(AllObjectivesCompletedEvent evt) => EndGame(true);
         void OnPlayerDeath(PlayerDeathEvent evt) => EndGame(false);
 
-        void EndGame(bool win)
+        public void EndGame(bool win)
         {
+            // A running best-of-5 match decides for itself when the mission is over.
+            if (HoldSceneTransitions)
+                return;
+
             // In a network session only the server decides when the mission ends.
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening &&
                 !NetworkManager.Singleton.IsServer)

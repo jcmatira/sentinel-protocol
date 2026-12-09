@@ -74,6 +74,16 @@ namespace Unity.FPS.Multiplayer
         float m_NextGameStateTime;
         bool m_ClientKillListenerRegistered;
 
+        // Best-of-5 match state. The RoundManager is destroyed with the level on every round
+        // reload, so the server mirrors the score here and seeds it back into the next
+        // round's manager; the heartbeat carries the same values to the clients.
+        int m_MatchRound = 1;
+        int m_PlayerWins;
+        int m_BotWins;
+        int m_LastRoundResult;
+        bool m_RoundAdvanced;
+        bool m_MatchComplete;
+
         public static NetworkSession EnsureExists()
         {
             if (Instance != null)
@@ -256,6 +266,15 @@ namespace Unity.FPS.Multiplayer
             UnregisterMessageHandlers();
             m_ApprovedClients = 0;
             m_SceneEventsHooked = false;
+
+            // The next session starts a fresh best-of-5.
+            m_MatchRound = 1;
+            m_PlayerWins = 0;
+            m_BotWins = 0;
+            m_LastRoundResult = 0;
+            m_RoundAdvanced = false;
+            m_MatchComplete = false;
+
             SetStatus("Offline");
         }
 
@@ -325,12 +344,69 @@ namespace Unity.FPS.Multiplayer
             }
 
             if (m_Round != null)
+            {
                 TickRespawn();
+                TickRoundFlow();
+            }
+        }
+
+        /// <summary>
+        /// Server: keeps the mirror of the match score up to date (the RoundManager dies with
+        /// the level on every round reload) and, once the Intermission countdown ends, either
+        /// starts the next round by reloading the level or ends the match.
+        /// </summary>
+        void TickRoundFlow()
+        {
+            // Mirror the score every frame; it is what seeds the next round's RoundManager.
+            m_MatchRound = m_Round.RoundNumber;
+            m_PlayerWins = m_Round.PlayerRoundWins;
+            m_BotWins = m_Round.BotRoundWins;
+            m_LastRoundResult = (int) m_Round.LastRoundResult;
+
+            if (m_MatchComplete || m_RoundAdvanced)
+                return;
+
+            if (m_Round.CurrentPhase == RoundManager.Phase.Intermission &&
+                m_Round.PhaseTimeRemaining <= 0f)
+            {
+                m_RoundAdvanced = true;
+                AdvanceMatch();
+            }
+        }
+
+        /// <summary>
+        /// Server: match point reached - release the GameFlowManager and let it load the
+        /// win scene (next level or WinScene) or the lose scene. Otherwise reload the level
+        /// so the bots, the clock and the spawn points reset for the next round.
+        /// </summary>
+        void AdvanceMatch()
+        {
+            if (m_Round.MatchOver)
+            {
+                m_MatchComplete = true;
+
+                GameFlowManager flow = FindAnyObjectByType<GameFlowManager>();
+                if (flow != null)
+                {
+                    flow.HoldSceneTransitions = false;
+                    flow.EndGame(m_Round.PlayersWonMatch);
+                }
+
+                return;
+            }
+
+            if (Manager == null || Manager.SceneManager == null)
+                return;
+
+            string levelScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            if (!string.IsNullOrEmpty(levelScene))
+                Manager.SceneManager.LoadScene(levelScene, LoadSceneMode.Single);
         }
 
         /// <summary>
         /// Server: the moment a round opens, everyone is back on their feet at their spawn
-        /// point. This is what makes a best-of-5 rematch possible without reloading the level.
+        /// point - belt and braces on top of the per-level player spawn, so a best-of-5
+        /// rematch always starts from a clean state.
         /// </summary>
         void TickRespawn()
         {
@@ -469,6 +545,11 @@ namespace Unity.FPS.Multiplayer
             List<ulong> clientsCompleted, List<ulong> clientsTimedOut)
         {
             if (Manager == null || !Manager.IsListening)
+                return;
+
+            // Menu and end scenes have no mission to run - and no scene player to replace,
+            // so spawning players there would drop avatars into a UI scene.
+            if (sceneName == "IntroMenu" || sceneName == "WinScene" || sceneName == "LoseScene")
                 return;
 
             if (Manager.IsServer)
@@ -659,6 +740,7 @@ namespace Unity.FPS.Multiplayer
             m_Round = null;
             m_SpawnPoints.Clear();
             m_RespawnedThisRound = false;
+            m_RoundAdvanced = false;
             m_Enemies.Clear();
             m_EnemyDead = Array.Empty<bool>();
         }
@@ -689,7 +771,36 @@ namespace Unity.FPS.Multiplayer
 
             m_Round = FindAnyObjectByType<RoundManager>();
             if (m_Round != null)
+            {
                 m_Round.SetAuthoritative(Manager.IsServer);
+
+                // A completed match starts a fresh best-of-5 on the next mission scene
+                // (Level01 -> Level02); a mid-match round reload keeps the running score.
+                if (m_MatchComplete)
+                {
+                    m_MatchComplete = false;
+                    m_RoundAdvanced = false;
+                    m_MatchRound = 1;
+                    m_PlayerWins = 0;
+                    m_BotWins = 0;
+                    m_LastRoundResult = (int) RoundManager.RoundResult.None;
+                }
+
+                // Only the server owns the score; clients pick it up on the heartbeat.
+                if (Manager.IsServer)
+                    m_Round.ApplyMatchState(m_MatchRound, m_PlayerWins, m_BotWins,
+                        (RoundManager.RoundResult) m_LastRoundResult);
+
+                // Round-end events must not load the win/lose scene yet: the server calls
+                // GameFlowManager.EndGame itself once the match is decided.
+                GameFlowManager flow = FindAnyObjectByType<GameFlowManager>();
+                if (flow != null)
+                    flow.HoldSceneTransitions = true;
+            }
+
+            // With a RoundManager in the level the mode runs a best-of-5 instead of a
+            // single mission-long round.
+            m_GameMode.BestOfFive = m_Round != null;
 
             BuildEnemyList();
 
@@ -998,8 +1109,16 @@ namespace Unity.FPS.Multiplayer
                 writer.WriteValueSafe((int) m_GameMode.CurrentOutcome);
                 writer.WriteValueSafe((int) m_GameMode.Reason);
 
+                // Best-of-5 score: who is playing which round and what the tally is.
+                writer.WriteValueSafe(m_Round != null ? m_Round.RoundNumber : m_MatchRound);
+                writer.WriteValueSafe(m_Round != null ? m_Round.PlayerRoundWins : m_PlayerWins);
+                writer.WriteValueSafe(m_Round != null ? m_Round.BotRoundWins : m_BotWins);
+                writer.WriteValueSafe(m_Round != null
+                    ? (int) m_Round.LastRoundResult
+                    : m_LastRoundResult);
+
                 Manager.CustomMessagingManager.SendNamedMessageToAll(k_GameStateMessage, writer,
-                    NetworkDelivery.UnreliableSequenced);
+                    NetworkDelivery.ReliableSequenced);
             }
         }
 
@@ -1015,6 +1134,10 @@ namespace Unity.FPS.Multiplayer
             reader.ReadValueSafe(out float roundTimeRemaining);
             reader.ReadValueSafe(out int outcome);
             reader.ReadValueSafe(out int reason);
+            reader.ReadValueSafe(out int matchRound);
+            reader.ReadValueSafe(out int playerWins);
+            reader.ReadValueSafe(out int botWins);
+            reader.ReadValueSafe(out int lastResult);
 
             if (m_GameMode == null)
                 m_GameMode = FindAnyObjectByType<GameModeManager>();
@@ -1028,8 +1151,12 @@ namespace Unity.FPS.Multiplayer
             if (m_Round == null)
                 m_Round = FindAnyObjectByType<RoundManager>();
 
+            // Applied after the game mode so the RoundEnd banner sees the fresh outcome.
             if (m_Round != null)
-                m_Round.ApplyNetworkState(roundPhase, roundTimeRemaining);
+            {
+                m_Round.ApplyNetworkState(roundPhase, roundTimeRemaining, matchRound,
+                    playerWins, botWins, lastResult);
+            }
         }
 
         string BuildStatus()

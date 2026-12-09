@@ -24,6 +24,7 @@ namespace Unity.FPS.Gameplay
         Text m_TimeText;
         Text m_KillsText;
         Text m_ScoreText;
+        Text m_MatchText;
 
         CanvasGroup m_BannerGroup;
         Image m_BannerOverlay;
@@ -106,7 +107,7 @@ namespace Unity.FPS.Gameplay
             // ---------- mission panel (top right) ----------
             RectTransform panel = CreateRect("Mission Panel", canvas.transform);
             SetRect(panel, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-24f, -24f), new Vector2(372f, 172f));
+                new Vector2(-24f, -24f), new Vector2(372f, 190f));
 
             Image panelBackground = panel.gameObject.AddComponent<Image>();
             panelBackground.color = k_PanelColor;
@@ -123,7 +124,15 @@ namespace Unity.FPS.Gameplay
             Text missionTitle = CreateText("Mission Title", panel, 15, FontStyle.Bold, TextAnchor.UpperLeft,
                 k_Accent, m_Mode.LevelLabel);
             SetRect(missionTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 1f),
-                new Vector2(18f, -12f), new Vector2(-36f, 20f));
+                new Vector2(18f, -12f), new Vector2(-190f, 20f));
+
+            // Round number and best-of-5 score. Only shown when a RoundManager exists -
+            // offline single-player has no match to keep score of.
+            m_MatchText = CreateText("Match", panel, 13, FontStyle.Bold, TextAnchor.UpperRight,
+                k_Accent, string.Empty);
+            SetRect(m_MatchText.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-18f, -13f), new Vector2(164f, 18f));
+            m_MatchText.gameObject.SetActive(false);
 
             m_TimeText = CreateText("Time", panel, 46, FontStyle.Bold, TextAnchor.UpperLeft, k_Text, "00:00");
             SetRect(m_TimeText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
@@ -268,6 +277,7 @@ namespace Unity.FPS.Gameplay
             }
 
             UpdateRoundPhase();
+            UpdateMatchScore();
 
             if (m_EndShown)
             {
@@ -313,6 +323,50 @@ namespace Unity.FPS.Gameplay
 
             if (inWarmup)
                 m_PhaseText.text = "GET READY   " + Mathf.CeilToInt(m_Round.PhaseTimeRemaining);
+        }
+
+        /// <summary>
+        /// Keeps the panel's round/match line in step with the RoundManager. On a client the
+        /// values arrive on the game-state heartbeat; on the server they are recorded locally,
+        /// so both peers render the same score.
+        /// </summary>
+        void UpdateMatchScore()
+        {
+            bool hasMatch = m_Round != null && m_Mode != null && m_Mode.BestOfFive;
+            if (m_MatchText.gameObject.activeSelf != hasMatch)
+                m_MatchText.gameObject.SetActive(hasMatch);
+
+            if (hasMatch)
+            {
+                m_MatchText.text = "ROUND " + m_Round.RoundNumber +
+                                   "    " + m_Round.PlayerRoundWins + " - " + m_Round.BotRoundWins;
+            }
+        }
+
+        /// <summary>
+        /// Round result banner for a best-of-5 round. Uses the same banner elements as
+        /// <see cref="ShowEnd"/>, so only one of the two is ever visible per round.
+        /// </summary>
+        public void ShowRoundResult(bool playersWon, string reason, int playerWins, int botWins)
+        {
+            m_EndShown = true;
+
+            if (m_PanelObject != null)
+                m_PanelObject.SetActive(false);
+
+            if (m_IntroGroup != null)
+                m_IntroGroup.alpha = 0f;
+
+            m_BannerTitle.text = playersWon ? "ROUND WON" : "ROUND LOST";
+            m_BannerTitle.color = playersWon ? k_Success : k_Danger;
+            m_BannerSubtitle.text = reason;
+            m_BannerScore.text = "MATCH   " + playerWins + "  -  " + botWins;
+
+            m_BannerOverlay.color = playersWon
+                ? new Color(0.01f, 0.05f, 0.03f, 0.55f)
+                : new Color(0.07f, 0.01f, 0.01f, 0.60f);
+
+            m_BannerGroup.alpha = 0f;
         }
 
         public void ShowEnd(bool victory, string reason, int score)
