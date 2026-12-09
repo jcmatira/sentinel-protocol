@@ -120,6 +120,13 @@ namespace Unity.FPS.Gameplay
 
         public void SetAuthoritative(bool authoritative) => IsAuthoritative = authoritative;
 
+        /// <summary>
+        /// True while a network session runs the round. Local death then stops ending the
+        /// round on this machine: the server calls <see cref="DefeatByElimination"/> once
+        /// every player is down, and the result is replicated to the clients.
+        /// </summary>
+        public bool NetworkedMode { get; set; }
+
         /// <summary>Applies the server's authoritative mission state to a client.</summary>
         public void ApplyNetworkState(float timeRemaining, int kills, int score)
         {
@@ -292,7 +299,55 @@ namespace Unity.FPS.Gameplay
                 m_Hud.ShowEnd(true, "All hostile bots destroyed", Score);
         }
 
-        void OnPlayerDeath(PlayerDeathEvent evt) => Defeat(EndReason.PlayerKilled);
+        void OnPlayerDeath(PlayerDeathEvent evt)
+        {
+            if (NetworkedMode)
+                return;
+
+            Defeat(EndReason.PlayerKilled);
+        }
+
+        /// <summary>
+        /// Server: every player is down, so the round is lost. Broadcasts the player death
+        /// event afterwards because the owning player suppresses its own death event in a
+        /// network session, and the GameFlowManager still needs to know the mission is over.
+        /// </summary>
+        public void DefeatByElimination()
+        {
+            if (!IsRunning)
+                return;
+
+            Defeat(EndReason.PlayerKilled);
+            EventManager.Broadcast(Events.PlayerDeathEvent);
+        }
+
+        /// <summary>Client: shows the round result the server decided.</summary>
+        public void ApplyNetworkOutcome(int outcome, int reason)
+        {
+            if (IsAuthoritative || CurrentOutcome != Outcome.InProgress)
+                return;
+
+            if (outcome == (int) Outcome.InProgress)
+                return;
+
+            CurrentOutcome = (Outcome) outcome;
+            Reason = (EndReason) reason;
+
+            if (m_Hud == null)
+                return;
+
+            if (CurrentOutcome == Outcome.Victory)
+            {
+                m_Hud.ShowEnd(true, "All hostile bots destroyed", Score);
+            }
+            else
+            {
+                string subtitle = Reason == EndReason.TimeExpired
+                    ? "The clock ran out."
+                    : "You were eliminated.";
+                m_Hud.ShowEnd(false, subtitle, Score);
+            }
+        }
 
         void Defeat(EndReason reason)
         {

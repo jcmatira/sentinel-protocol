@@ -42,9 +42,9 @@
 - [x] `RoundManager` state machine (freeze / live / round end)
 - [x] Server-authoritative mission timer/score sync
 - [ ] Round score and best-of-5 match score
-- [ ] Respawn all players at round start
+- [x] Respawn all players at round start
 - [ ] Spectator camera for dead players
-- [ ] Elimination win checks (server)
+- [x] Elimination win checks (server)
 - [ ] Replicated round state to HUD
 
 **Milestone:** a complete round can be won or lost with dummy targets.

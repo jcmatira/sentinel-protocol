@@ -71,6 +71,17 @@ namespace Unity.FPS.Game
             HandleDeath();
         }
 
+        /// <summary>
+        /// Restores full health and clears the dead flag so a player can fight again after a
+        /// round restart. Health is owner-authoritative in a network session, so only the
+        /// machine that owns the player calls this.
+        /// </summary>
+        public void ResetToFull()
+        {
+            CurrentHealth = MaxHealth;
+            m_IsDead = false;
+        }
+
         void HandleDeath()
         {
             if (m_IsDead)

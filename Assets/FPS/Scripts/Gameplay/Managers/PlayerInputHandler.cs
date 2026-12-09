@@ -82,6 +82,11 @@ namespace Unity.FPS.Gameplay
             if (m_GameFlowManager == null)
                 m_GameFlowManager = FindAnyObjectByType<GameFlowManager>();
 
+            // A player waiting for the next round must not keep fighting: elimination only
+            // means something if the downed player stops acting.
+            if (m_PlayerCharacterController != null && m_PlayerCharacterController.IsDead)
+                return false;
+
             return Cursor.lockState == CursorLockMode.Locked &&
                    (m_GameFlowManager == null || !m_GameFlowManager.GameIsEnding);
         }

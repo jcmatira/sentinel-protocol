@@ -1,5 +1,8 @@
+using Unity.Collections;
+using Unity.FPS.Game;
 using Unity.FPS.Gameplay;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEngine;
 
 namespace Unity.FPS.Multiplayer
@@ -25,6 +28,14 @@ namespace Unity.FPS.Multiplayer
 
         static Material s_BodyMaterial;
         static Material s_AccentMaterial;
+
+        /// <summary>
+        /// Server-side record of whether this client's player is down. The server writes it
+        /// when the owner reports its death, and clears it on respawn, which is what the
+        /// all-players-down elimination check reads.
+        /// </summary>
+        public readonly NetworkVariable<bool> IsDown = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         void Awake()
         {
@@ -60,9 +71,11 @@ namespace Unity.FPS.Multiplayer
             if (m_WeaponsManager != null)
                 m_WeaponsManager.enabled = isLocalPlayer;
 
+            // The server needs a physical body for every player, otherwise enemy weapons can
+            // neither detect nor hit the clients. Only the movement script stays owner-only.
             CharacterController unityCharacterController = GetComponent<CharacterController>();
             if (unityCharacterController != null)
-                unityCharacterController.enabled = isLocalPlayer;
+                unityCharacterController.enabled = isLocalPlayer || (IsServer && !IsOwner);
 
             // The stock player only has a projected blob shadow. Give remote copies a
             // visible body so teammates can actually see each other.
@@ -71,11 +84,142 @@ namespace Unity.FPS.Multiplayer
                 HideRemoteAvatar();
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
+
+                // The server owns the round outcome, so dying here must not end it locally.
+                if (m_CharacterController != null)
+                    m_CharacterController.SuppressDeathEvent = true;
+
+                Health localHealth = GetComponent<Health>();
+                if (localHealth != null)
+                    localHealth.OnDie += ReportDownToServer;
             }
             else
             {
                 ShowRemoteAvatar();
+
+                // On the server this copy is the hitbox enemies shoot at. Forward every hit to
+                // the machine that owns the real health rather than keeping a second one.
+                if (IsServer)
+                {
+                    Health serverHealth = GetComponent<Health>();
+                    if (serverHealth != null)
+                        serverHealth.OnDamaged += ForwardDamageToOwner;
+                }
             }
+        }
+
+        /// <summary>Owner: tells the server this player is down so it can count eliminations.</summary>
+        void ReportDownToServer()
+        {
+            NetworkManager networkManager = NetworkManager.Singleton;
+            if (networkManager == null || !networkManager.IsListening)
+                return;
+
+            // The host is the server, so it can answer directly instead of messaging itself.
+            if (networkManager.IsServer)
+            {
+                if (NetworkSession.Instance != null)
+                    NetworkSession.Instance.NotifyPlayerDown(OwnerClientId);
+                return;
+            }
+
+            if (networkManager.CustomMessagingManager == null)
+                return;
+
+            using (FastBufferWriter writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp))
+            {
+                writer.WriteValueSafe(OwnerClientId);
+                networkManager.CustomMessagingManager.SendNamedMessage(
+                    NetworkSession.k_PlayerDownMessage, NetworkManager.ServerClientId, writer,
+                    NetworkDelivery.ReliableSequenced);
+            }
+        }
+
+        /// <summary>Server: relays an incoming hit to the machine that owns this player's health.</summary>
+        void ForwardDamageToOwner(float amount, GameObject damageSource)
+        {
+            if (!IsSpawned || amount <= 0f)
+                return;
+
+            NetworkManager networkManager = NetworkManager.Singleton;
+            if (networkManager == null || networkManager.CustomMessagingManager == null)
+                return;
+
+            using (FastBufferWriter writer = new FastBufferWriter(sizeof(float), Allocator.Temp))
+            {
+                writer.WriteValueSafe(amount);
+                networkManager.CustomMessagingManager.SendNamedMessage(
+                    NetworkSession.k_PlayerDamageMessage, OwnerClientId, writer,
+                    NetworkDelivery.ReliableSequenced);
+            }
+
+            // This copy exists only so enemies have something to shoot. Refill it so it can
+            // never clamp to zero and go silent while the owner is still alive - the owner's
+            // health is the real one, and it can be higher after a pickup.
+            Health serverHealth = GetComponent<Health>();
+            if (serverHealth != null)
+                serverHealth.CurrentHealth = serverHealth.MaxHealth;
+        }
+
+        /// <summary>Server: puts this player back on its feet at the given spawn point.</summary>
+        public void ServerRespawnAt(Vector3 position, Quaternion rotation)
+        {
+            if (!IsSpawned || !IsServer)
+                return;
+
+            NetworkManager networkManager = NetworkManager.Singleton;
+
+            // The owner has to perform the teleport itself: NetworkTransform refuses to commit
+            // a transform from a non-authoritative context.
+            if (networkManager != null && OwnerClientId == networkManager.LocalClientId)
+            {
+                ApplyRespawn(position, rotation);
+                return;
+            }
+
+            if (networkManager == null || networkManager.CustomMessagingManager == null)
+                return;
+
+            using (FastBufferWriter writer = new FastBufferWriter(32, Allocator.Temp))
+            {
+                writer.WriteValueSafe(position);
+                writer.WriteValueSafe(rotation);
+                networkManager.CustomMessagingManager.SendNamedMessage(
+                    NetworkSession.k_PlayerRespawnMessage, OwnerClientId, writer,
+                    NetworkDelivery.ReliableSequenced);
+            }
+        }
+
+        /// <summary>Owner: restores health and teleports back to the spawn point.</summary>
+        public void ApplyRespawn(Vector3 position, Quaternion rotation)
+        {
+            if (!IsOwner)
+                return;
+
+            Health health = GetComponent<Health>();
+            if (health != null)
+                health.ResetToFull();
+
+            if (m_CharacterController != null)
+                m_CharacterController.ResetState();
+
+            NetworkTransform networkTransform = GetComponent<NetworkTransform>();
+            if (networkTransform == null)
+            {
+                transform.SetPositionAndRotation(position, rotation);
+                return;
+            }
+
+            // Toggle the controller so its internal state cannot fight the transform change.
+            CharacterController controller = GetComponent<CharacterController>();
+            bool controllerWasEnabled = controller != null && controller.enabled;
+            if (controllerWasEnabled)
+                controller.enabled = false;
+
+            networkTransform.Teleport(position, rotation, Vector3.one);
+
+            if (controllerWasEnabled)
+                controller.enabled = true;
         }
 
         void HideRemoteAvatar()

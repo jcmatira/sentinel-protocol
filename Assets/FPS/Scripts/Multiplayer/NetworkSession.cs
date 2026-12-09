@@ -55,10 +55,19 @@ namespace Unity.FPS.Multiplayer
         const string k_EnemyDamageMessage = "Sentinel_EnemyDamage";
         const string k_GameStateMessage = "Sentinel_GameState";
 
+        // Player life-cycle. Public because NetworkPlayer raises and answers them.
+        public const string k_PlayerDamageMessage = "Sentinel_PlayerDamage";
+        public const string k_PlayerDownMessage = "Sentinel_PlayerDown";
+        public const string k_PlayerRespawnMessage = "Sentinel_PlayerRespawn";
+
         readonly List<EnemyController> m_Enemies = new List<EnemyController>();
         bool[] m_EnemyDead = Array.Empty<bool>();
         GameModeManager m_GameMode;
         RoundManager m_Round;
+
+        // Server-side spawn points, so a new round can put every player back where it started.
+        readonly Dictionary<ulong, (Vector3 position, Quaternion rotation)> m_SpawnPoints = new();
+        bool m_RespawnedThisRound;
         string m_InitializedSceneName;
         string m_PendingSceneInit;
         float m_NextEnemySnapshotTime;
@@ -314,6 +323,133 @@ namespace Unity.FPS.Multiplayer
                 SendEnemySnapshot();
                 m_NextEnemySnapshotTime = Time.time + 0.1f;
             }
+
+            if (m_Round != null)
+                TickRespawn();
+        }
+
+        /// <summary>
+        /// Server: the moment a round opens, everyone is back on their feet at their spawn
+        /// point. This is what makes a best-of-5 rematch possible without reloading the level.
+        /// </summary>
+        void TickRespawn()
+        {
+            if (m_Round.CurrentPhase != RoundManager.Phase.Warmup)
+            {
+                m_RespawnedThisRound = false;
+                return;
+            }
+
+            // Players can exist a frame after the phase opens, so only latch once they do.
+            if (!m_RespawnedThisRound && RespawnAllPlayers())
+                m_RespawnedThisRound = true;
+        }
+
+        bool RespawnAllPlayers()
+        {
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            bool respawnedAny = false;
+
+            for (int i = 0; i < players.Length; i++)
+            {
+                NetworkPlayer player = players[i];
+                if (player == null || !player.IsSpawned)
+                    continue;
+
+                if (!m_SpawnPoints.TryGetValue(player.OwnerClientId, out var spawn))
+                    continue;
+
+                player.ServerRespawnAt(spawn.position, spawn.rotation);
+                player.IsDown.Value = false;
+                respawnedAny = true;
+            }
+
+            return respawnedAny;
+        }
+
+        /// <summary>
+        /// Server: records a player as down and loses the round once every player is.
+        /// The host calls this directly; clients reach it through the player-down message.
+        /// </summary>
+        public void NotifyPlayerDown(ulong clientId)
+        {
+            if (Manager == null || !Manager.IsServer)
+                return;
+
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            if (players.Length == 0)
+                return;
+
+            NetworkPlayer down = null;
+            for (int i = 0; i < players.Length; i++)
+            {
+                if (players[i] != null && players[i].IsSpawned && players[i].OwnerClientId == clientId)
+                    down = players[i];
+            }
+
+            if (down == null || down.IsDown.Value)
+                return;
+
+            down.IsDown.Value = true;
+
+            for (int i = 0; i < players.Length; i++)
+            {
+                if (players[i] != null && players[i].IsSpawned && !players[i].IsDown.Value)
+                    return;
+            }
+
+            // Everyone is down: this is the server-side elimination check.
+            if (m_GameMode != null)
+                m_GameMode.DefeatByElimination();
+        }
+
+        void OnPlayerDown(ulong sender, FastBufferReader reader)
+        {
+            // The sender identifies the player; the payload is redundant but keeps the
+            // buffer non-empty so an empty write can never be misread.
+            reader.ReadValueSafe(out ulong reportedClientId);
+            NotifyPlayerDown(reportedClientId == 0 ? sender : reportedClientId);
+        }
+
+        void OnPlayerDamage(ulong sender, FastBufferReader reader)
+        {
+            reader.ReadValueSafe(out float damage);
+            if (damage <= 0f)
+                return;
+
+            // Only the owner's copy carries the health the HUD reads.
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            for (int i = 0; i < players.Length; i++)
+            {
+                NetworkPlayer player = players[i];
+                if (player == null || !player.IsSpawned || !player.IsOwner ||
+                    player.OwnerClientId != sender)
+                    continue;
+
+                Health health = player.GetComponent<Health>();
+                if (health != null)
+                    health.TakeDamage(damage, null);
+
+                return;
+            }
+        }
+
+        void OnPlayerRespawn(ulong sender, FastBufferReader reader)
+        {
+            reader.ReadValueSafe(out Vector3 position);
+            reader.ReadValueSafe(out Quaternion rotation);
+
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            for (int i = 0; i < players.Length; i++)
+            {
+                NetworkPlayer player = players[i];
+                if (player == null || !player.IsSpawned || !player.IsOwner ||
+                    player.OwnerClientId != sender)
+                    continue;
+
+                player.ApplyRespawn(position, rotation);
+                return;
+            }
         }
 
         void OnUnitySceneLoaded(Scene scene, LoadSceneMode loadMode)
@@ -376,6 +512,7 @@ namespace Unity.FPS.Multiplayer
                 }
 
                 networkObject.SpawnWithOwnership(clientId, true);
+                m_SpawnPoints[clientId] = (origin + offset, rotation);
                 index++;
             }
         }
@@ -448,6 +585,14 @@ namespace Unity.FPS.Multiplayer
                     if (behaviours[b].GetType().Name == "Projector")
                         behaviours[b].enabled = false;
                 }
+
+                // The level's single-player Player must not stay in the actors list. Enemy
+                // detection scans every actor, and if this dummy ever became hittable again
+                // the bots would shoot something no one can see and lose the round for all.
+                // Actor.OnDestroy unregisters it from the ActorsManager.
+                Actor actor = player.GetComponent<Actor>();
+                if (actor != null)
+                    Destroy(actor);
             }
         }
 
@@ -460,11 +605,20 @@ namespace Unity.FPS.Multiplayer
             Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_EnemyKillMessage);
             Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_EnemyDamageMessage);
             Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_GameStateMessage);
+            Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerDamageMessage);
+            Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerDownMessage);
+            Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerRespawnMessage);
+
+            // Both roles listen for these: the payload is only ever acted on by the machine
+            // that owns the player in question.
+            Manager.CustomMessagingManager.RegisterNamedMessageHandler(k_PlayerDamageMessage, OnPlayerDamage);
+            Manager.CustomMessagingManager.RegisterNamedMessageHandler(k_PlayerRespawnMessage, OnPlayerRespawn);
 
             if (Manager.IsServer)
             {
                 Manager.CustomMessagingManager.RegisterNamedMessageHandler(k_EnemyKillMessage, OnEnemyKillClaim);
                 Manager.CustomMessagingManager.RegisterNamedMessageHandler(k_EnemyDamageMessage, OnEnemyDamageClaim);
+                Manager.CustomMessagingManager.RegisterNamedMessageHandler(k_PlayerDownMessage, OnPlayerDown);
             }
             else
             {
@@ -485,6 +639,9 @@ namespace Unity.FPS.Multiplayer
                 Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_EnemyKillMessage);
                 Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_EnemyDamageMessage);
                 Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_GameStateMessage);
+                Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerDamageMessage);
+                Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerDownMessage);
+                Manager.CustomMessagingManager.UnregisterNamedMessageHandler(k_PlayerRespawnMessage);
             }
 
             if (m_ClientKillListenerRegistered)
@@ -500,6 +657,8 @@ namespace Unity.FPS.Multiplayer
             m_PendingSceneInit = null;
             m_GameMode = null;
             m_Round = null;
+            m_SpawnPoints.Clear();
+            m_RespawnedThisRound = false;
             m_Enemies.Clear();
             m_EnemyDead = Array.Empty<bool>();
         }
@@ -526,6 +685,7 @@ namespace Unity.FPS.Multiplayer
             m_InitializedSceneName = sceneName;
             m_GameMode = gameMode;
             m_GameMode.SetAuthoritative(Manager.IsServer);
+            m_GameMode.NetworkedMode = true;
 
             m_Round = FindAnyObjectByType<RoundManager>();
             if (m_Round != null)
@@ -834,6 +994,10 @@ namespace Unity.FPS.Multiplayer
                 writer.WriteValueSafe(m_Round != null ? (int) m_Round.CurrentPhase : (int) RoundManager.Phase.InCombat);
                 writer.WriteValueSafe(m_Round != null ? m_Round.PhaseTimeRemaining : 0f);
 
+                // So the clients can show the same result banner the server decided on.
+                writer.WriteValueSafe((int) m_GameMode.CurrentOutcome);
+                writer.WriteValueSafe((int) m_GameMode.Reason);
+
                 Manager.CustomMessagingManager.SendNamedMessageToAll(k_GameStateMessage, writer,
                     NetworkDelivery.UnreliableSequenced);
             }
@@ -849,12 +1013,17 @@ namespace Unity.FPS.Multiplayer
             reader.ReadValueSafe(out int score);
             reader.ReadValueSafe(out int roundPhase);
             reader.ReadValueSafe(out float roundTimeRemaining);
+            reader.ReadValueSafe(out int outcome);
+            reader.ReadValueSafe(out int reason);
 
             if (m_GameMode == null)
                 m_GameMode = FindAnyObjectByType<GameModeManager>();
 
             if (m_GameMode != null)
+            {
                 m_GameMode.ApplyNetworkState(timeRemaining, kills, score);
+                m_GameMode.ApplyNetworkOutcome(outcome, reason);
+            }
 
             if (m_Round == null)
                 m_Round = FindAnyObjectByType<RoundManager>();

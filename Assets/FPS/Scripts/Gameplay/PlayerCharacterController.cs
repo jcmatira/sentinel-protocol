@@ -102,6 +102,13 @@ namespace Unity.FPS.Gameplay
         public bool IsGrounded { get; private set; }
         public bool HasJumpedThisFrame { get; private set; }
         public bool IsDead { get; private set; }
+
+        /// <summary>
+        /// Set by a network session on the player this machine owns. In a network session the
+        /// round is only lost once every player is down, and the server is what decides that,
+        /// so dying here must not end the round locally.
+        /// </summary>
+        public bool SuppressDeathEvent { get; set; }
         public bool IsCrouching { get; private set; }
 
         public float RotationMultiplier
@@ -223,7 +230,24 @@ namespace Unity.FPS.Gameplay
             // Tell the weapons manager to switch to a non-existing weapon in order to lower the weapon
             m_WeaponsManager.SwitchToWeaponIndex(-1, true);
 
-            EventManager.Broadcast(Events.PlayerDeathEvent);
+            if (!SuppressDeathEvent)
+                EventManager.Broadcast(Events.PlayerDeathEvent);
+        }
+
+        /// <summary>
+        /// Clears the dead state so this player can fight again when the server starts a new
+        /// round. Called on the machine that owns the player, right after it is teleported
+        /// back to its spawn point.
+        /// </summary>
+        public void ResetState()
+        {
+            IsDead = false;
+            CharacterVelocity = Vector3.zero;
+            m_CharacterVelocity = Vector3.zero;
+            m_LatestImpactSpeed = Vector3.zero;
+
+            if (m_WeaponsManager != null)
+                m_WeaponsManager.SwitchToWeaponIndex(0, true);
         }
 
         void GroundCheck()
