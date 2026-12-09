@@ -181,9 +181,25 @@ namespace Unity.FPS.Multiplayer
 
         static Material CreateMaterial(string shaderName, Color color)
         {
+            // Shader.Find returns null for shaders Unity stripped out of the build.
+            // That used to happen to URP Unlit (no asset referenced it), and passing
+            // null to the Material constructor threw, which aborted BuildRemoteAvatar
+            // and left the remote player invisible. Fall back instead of throwing.
             Shader shader = Shader.Find(shaderName);
             if (shader == null)
+                shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
                 shader = Shader.Find("Standard");
+            if (shader == null)
+            {
+                // Last resort: primitives ship with the render pipeline's default
+                // material, so that shader is always present in a player build.
+                GameObject probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Renderer probeRenderer = probe.GetComponent<Renderer>();
+                shader = probeRenderer.sharedMaterial.shader;
+                probeRenderer.enabled = false;
+                Destroy(probe);
+            }
 
             Material material = new Material(shader);
             if (material.HasProperty("_BaseColor"))
