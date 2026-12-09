@@ -58,6 +58,7 @@ namespace Unity.FPS.Multiplayer
         readonly List<EnemyController> m_Enemies = new List<EnemyController>();
         bool[] m_EnemyDead = Array.Empty<bool>();
         GameModeManager m_GameMode;
+        RoundManager m_Round;
         string m_InitializedSceneName;
         string m_PendingSceneInit;
         float m_NextEnemySnapshotTime;
@@ -418,6 +419,11 @@ namespace Unity.FPS.Multiplayer
                 PlayerWeaponsManager weapons = player.GetComponent<PlayerWeaponsManager>();
                 if (weapons != null) weapons.enabled = false;
 
+                // Jetpack polls PlayerInputHandler from its own Update, so leaving it
+                // enabled keeps calling into an input handler that never ran Start().
+                Jetpack jetpack = player.GetComponent<Jetpack>();
+                if (jetpack != null) jetpack.enabled = false;
+
                 CharacterController controller = player.GetComponent<CharacterController>();
                 if (controller != null) controller.enabled = false;
 
@@ -493,6 +499,7 @@ namespace Unity.FPS.Multiplayer
             m_InitializedSceneName = null;
             m_PendingSceneInit = null;
             m_GameMode = null;
+            m_Round = null;
             m_Enemies.Clear();
             m_EnemyDead = Array.Empty<bool>();
         }
@@ -519,6 +526,10 @@ namespace Unity.FPS.Multiplayer
             m_InitializedSceneName = sceneName;
             m_GameMode = gameMode;
             m_GameMode.SetAuthoritative(Manager.IsServer);
+
+            m_Round = FindAnyObjectByType<RoundManager>();
+            if (m_Round != null)
+                m_Round.SetAuthoritative(Manager.IsServer);
 
             BuildEnemyList();
 
@@ -812,11 +823,17 @@ namespace Unity.FPS.Multiplayer
                 Manager.CustomMessagingManager == null)
                 return;
 
-            using (FastBufferWriter writer = new FastBufferWriter(64, Allocator.Temp))
+            using (FastBufferWriter writer = new FastBufferWriter(96, Allocator.Temp))
             {
                 writer.WriteValueSafe(m_GameMode.TimeRemaining);
                 writer.WriteValueSafe(m_GameMode.Kills);
                 writer.WriteValueSafe(m_GameMode.Score);
+
+                // Round phase rides along on the same reliable-enough 4 Hz heartbeat so both
+                // peers always agree on Warmup / InCombat / RoundEnd / Intermission.
+                writer.WriteValueSafe(m_Round != null ? (int) m_Round.CurrentPhase : (int) RoundManager.Phase.InCombat);
+                writer.WriteValueSafe(m_Round != null ? m_Round.PhaseTimeRemaining : 0f);
+
                 Manager.CustomMessagingManager.SendNamedMessageToAll(k_GameStateMessage, writer,
                     NetworkDelivery.UnreliableSequenced);
             }
@@ -830,12 +847,20 @@ namespace Unity.FPS.Multiplayer
             reader.ReadValueSafe(out float timeRemaining);
             reader.ReadValueSafe(out int kills);
             reader.ReadValueSafe(out int score);
+            reader.ReadValueSafe(out int roundPhase);
+            reader.ReadValueSafe(out float roundTimeRemaining);
 
             if (m_GameMode == null)
                 m_GameMode = FindAnyObjectByType<GameModeManager>();
 
             if (m_GameMode != null)
                 m_GameMode.ApplyNetworkState(timeRemaining, kills, score);
+
+            if (m_Round == null)
+                m_Round = FindAnyObjectByType<RoundManager>();
+
+            if (m_Round != null)
+                m_Round.ApplyNetworkState(roundPhase, roundTimeRemaining);
         }
 
         string BuildStatus()

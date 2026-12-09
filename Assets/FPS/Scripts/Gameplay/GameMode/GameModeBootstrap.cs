@@ -34,15 +34,20 @@ namespace Unity.FPS.Gameplay
             if (Object.FindAnyObjectByType<GameFlowManager>() == null)
                 return;
 
-            if (Object.FindAnyObjectByType<GameModeManager>() != null)
-                return;
-
             if (Object.FindAnyObjectByType<PlayerCharacterController>() == null)
                 return;
 
-            GameObject manager = new GameObject("Game Mode Manager");
-            GameModeManager gameMode = manager.AddComponent<GameModeManager>();
-            gameMode.ApplyLevelDefaults(sceneName);
+            if (Object.FindAnyObjectByType<GameModeManager>() == null)
+            {
+                GameObject manager = new GameObject("Game Mode Manager");
+                GameModeManager gameMode = manager.AddComponent<GameModeManager>();
+                gameMode.ApplyLevelDefaults(sceneName);
+            }
+
+            // The round state machine lives beside the mode so it can pause the mission clock
+            // during Warmup. It is installed even when the mode was saved in the scene.
+            if (Object.FindAnyObjectByType<RoundManager>() == null)
+                new GameObject("Round Manager").AddComponent<RoundManager>();
         }
     }
 }

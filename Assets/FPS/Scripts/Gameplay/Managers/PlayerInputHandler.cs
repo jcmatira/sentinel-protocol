@@ -74,7 +74,16 @@ namespace Unity.FPS.Gameplay
 
         public bool CanProcessInput()
         {
-            return Cursor.lockState == CursorLockMode.Locked && !m_GameFlowManager.GameIsEnding;
+            // Start() caches this once, but a network session can disable this
+            // component before Start() runs, or spawn the player into a scene that
+            // has no GameFlowManager yet. Re-resolve instead of throwing: the error
+            // helper above only logs in the editor, so builds failed silently while
+            // spamming a NullReferenceException every frame.
+            if (m_GameFlowManager == null)
+                m_GameFlowManager = FindAnyObjectByType<GameFlowManager>();
+
+            return Cursor.lockState == CursorLockMode.Locked &&
+                   (m_GameFlowManager == null || !m_GameFlowManager.GameIsEnding);
         }
 
         public Vector3 GetMoveInput()

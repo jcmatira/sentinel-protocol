@@ -106,6 +106,13 @@ namespace Unity.FPS.Gameplay
         public bool IsRunning => CurrentOutcome == Outcome.InProgress;
 
         /// <summary>
+        /// Driven by <see cref="RoundManager"/>: false while the round is in its Warmup phase,
+        /// which pauses the mission clock. Defaults to true so a scene without a RoundManager
+        /// behaves exactly as it did before the round state machine existed.
+        /// </summary>
+        public bool CombatActive { get; set; } = true;
+
+        /// <summary>
         /// False on networked clients: the server owns the clock, score and loss condition,
         /// and the client only displays the replicated values.
         /// </summary>
@@ -237,7 +244,7 @@ namespace Unity.FPS.Gameplay
 
         void Update()
         {
-            if (!IsAuthoritative || !IsRunning)
+            if (!IsAuthoritative || !IsRunning || !CombatActive)
                 return;
 
             TimeRemaining -= Time.deltaTime;

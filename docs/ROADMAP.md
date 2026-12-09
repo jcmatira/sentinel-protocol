@@ -39,8 +39,8 @@
 
 ## Phase 2 — Round loop
 
-- [ ] `RoundManager` state machine (freeze / live / round end)
-- [x] Server-authoritative mission timer/score sync (freeze/round state still pending)
+- [x] `RoundManager` state machine (freeze / live / round end)
+- [x] Server-authoritative mission timer/score sync
 - [ ] Round score and best-of-5 match score
 - [ ] Respawn all players at round start
 - [ ] Spectator camera for dead players

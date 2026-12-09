@@ -19,11 +19,20 @@ namespace Unity.FPS.UI
 
         void Update()
         {
+            // A network session disables the level's single-player camera while the
+            // players are spawning, so Camera.main can be null for a few frames.
+            if (Health == null || HealthBarImage == null || HealthBarPivot == null)
+                return;
+
             // update health bar value
             HealthBarImage.fillAmount = Health.CurrentHealth / Health.MaxHealth;
 
+            Camera camera = Camera.main;
+            if (camera == null)
+                return;
+
             // rotate health bar to face the camera/player
-            HealthBarPivot.LookAt(Camera.main.transform.position);
+            HealthBarPivot.LookAt(camera.transform.position);
 
             // hide health bar if needed
             if (HideFullHealthBar)

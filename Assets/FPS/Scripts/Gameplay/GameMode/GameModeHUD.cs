@@ -34,6 +34,10 @@ namespace Unity.FPS.Gameplay
         CanvasGroup m_IntroGroup;
         float m_IntroTimer = 4f;
 
+        Text m_PhaseText;
+        RoundManager m_Round;
+        bool m_RoundLookupDone;
+
         GameObject m_PanelObject;
 
         int m_LastDisplayedSecond = int.MinValue;
@@ -216,6 +220,14 @@ namespace Unity.FPS.Gameplay
             SetRect(introObjective.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f),
                 new Vector2(0.5f, 1f), new Vector2(0f, -96f), new Vector2(0f, 30f));
             AddShadow(introObjective);
+
+            // ---------- round phase: the Warmup countdown, shown below the level intro ----------
+            m_PhaseText = CreateText("Round Phase", canvas.transform, 46, FontStyle.Bold,
+                TextAnchor.MiddleCenter, k_Accent, string.Empty);
+            SetRect(m_PhaseText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(1200f, 70f));
+            AddShadow(m_PhaseText);
+            m_PhaseText.gameObject.SetActive(false);
         }
 
         static void AddShadow(Text text)
@@ -255,6 +267,8 @@ namespace Unity.FPS.Gameplay
                     m_IntroGroup.alpha = Mathf.Clamp01(m_IntroTimer);
             }
 
+            UpdateRoundPhase();
+
             if (m_EndShown)
             {
                 if (m_BannerGroup.alpha < 1f)
@@ -277,6 +291,28 @@ namespace Unity.FPS.Gameplay
             int total = Mathf.Max(m_Mode.TotalEnemies, m_Mode.Kills);
             m_KillsText.text = string.Format("BOTS {0} / {1}", m_Mode.Kills, total);
             m_ScoreText.text = string.Format("SCORE {0:0000}", m_Mode.Score);
+        }
+
+        /// <summary>
+        /// Shows the Warmup countdown. The RoundManager is looked up once: it is created by the
+        /// scene bootstrap in the same frame as this HUD, so a plain field assignment in
+        /// <see cref="Create"/> could miss it.
+        /// </summary>
+        void UpdateRoundPhase()
+        {
+            if (!m_RoundLookupDone)
+            {
+                m_RoundLookupDone = true;
+                m_Round = FindAnyObjectByType<RoundManager>();
+            }
+
+            bool inWarmup = m_Round != null && m_Round.CurrentPhase == RoundManager.Phase.Warmup;
+
+            if (m_PhaseText.gameObject.activeSelf != inWarmup)
+                m_PhaseText.gameObject.SetActive(inWarmup);
+
+            if (inWarmup)
+                m_PhaseText.text = "GET READY   " + Mathf.CeilToInt(m_Round.PhaseTimeRemaining);
         }
 
         public void ShowEnd(bool victory, string reason, int score)

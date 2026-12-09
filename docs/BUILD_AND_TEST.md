@@ -67,10 +67,11 @@ A Unity standalone is a **portable folder**, not an installer.
 
 | Other PC | What to do |
 |---|---|
-| **Linux** | You already have `LinuxStandaloneSupport`. Build as usual. |
-| **Windows** | In **Unity Hub ▸ Installs ▸ ⚙ ▸ Add modules**, install **Windows Build Support**. Then switch the platform to Windows and build. |
+| **Linux** | Build as usual. |
+| **Windows** | Switch the platform to Windows and build. |
 
-Only `LinuxStandaloneSupport` and `WebGLSupport` are installed right now.
+All three modules are installed in this project's editor: **Linux Standalone
+Support**, **Windows Standalone Support** and **WebGL Support**.
 
 ### Copy the whole folder
 
@@ -198,4 +199,4 @@ in WebGL builds because browsers cannot host a UDP listen server.
 | Client cannot connect | Check the host IP, same network, UDP 7777 allowed. |
 | Host freezes when unfocused | `Run In Background` must stay **on**. |
 | Connection succeeds then drops | Make sure both machines run the same build. |
-| Can't build for Windows | Install Windows Build Support in Unity Hub. |
+| Can't build for Windows | Windows Build Support is already installed — just switch the platform in Build Profiles. |
