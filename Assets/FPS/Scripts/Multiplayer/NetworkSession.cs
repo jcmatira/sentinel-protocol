@@ -432,6 +432,16 @@ namespace Unity.FPS.Multiplayer
                 Renderer[] renderers = player.GetComponentsInChildren<Renderer>(true);
                 for (int r = 0; r < renderers.Length; r++)
                     renderers[r].enabled = false;
+
+                // The blob shadow is a Projector, not a Renderer, so it survives the
+                // loop above and would leave a shadow with no body at the spawn point.
+                // Projector is deprecated in Unity 6, so match it by type name.
+                Behaviour[] behaviours = player.GetComponentsInChildren<Behaviour>(true);
+                for (int b = 0; b < behaviours.Length; b++)
+                {
+                    if (behaviours[b].GetType().Name == "Projector")
+                        behaviours[b].enabled = false;
+                }
             }
         }
 
