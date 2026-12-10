@@ -802,6 +802,10 @@ namespace Unity.FPS.Multiplayer
             // single mission-long round.
             m_GameMode.BestOfFive = m_Round != null;
 
+            // Make sure the mission's bot wave exists before the enemy list is built: the
+            // wire IDs below are list indices, so every peer must see the same bots.
+            BotDirector.EnsureSpawned(sceneName);
+
             BuildEnemyList();
 
             if (!Manager.IsServer)

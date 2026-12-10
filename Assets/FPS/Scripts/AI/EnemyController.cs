@@ -42,6 +42,9 @@ namespace Unity.FPS.AI
         [Tooltip("Time delay between a weapon swap and the next attack")]
         public float DelayAfterWeaponSwap = 0f;
 
+        [Tooltip("Time in seconds after acquiring a target before this enemy opens fire (0 = immediate)")]
+        public float ReactionDelay = 0f;
+
         [Header("Eye color")] [Tooltip("Material for the eye color")]
         public Material EyeColorMaterial;
 
@@ -113,6 +116,7 @@ namespace Unity.FPS.AI
         GameFlowManager m_GameFlowManager;
         bool m_WasDamagedThisFrame;
         float m_LastTimeWeaponSwapped = Mathf.NegativeInfinity;
+        float m_TimeTargetAcquired = float.NegativeInfinity;
         int m_CurrentWeaponIndex;
         WeaponController m_CurrentWeapon;
         WeaponController[] m_Weapons;
@@ -241,6 +245,8 @@ namespace Unity.FPS.AI
 
         void OnDetectedTarget()
         {
+            m_TimeTargetAcquired = Time.time;
+
             onDetectedTarget.Invoke();
 
             // Set the eye default color and property block if the eye renderer is set
@@ -410,6 +416,10 @@ namespace Unity.FPS.AI
                 return false;
 
             OrientWeaponsTowards(enemyPosition);
+
+            // reaction time: hold fire until the target has been acquired for long enough
+            if (ReactionDelay > 0f && Time.time - m_TimeTargetAcquired < ReactionDelay)
+                return false;
 
             if ((m_LastTimeWeaponSwapped + DelayAfterWeaponSwap) >= Time.time)
                 return false;

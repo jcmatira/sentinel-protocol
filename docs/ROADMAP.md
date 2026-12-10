@@ -51,11 +51,11 @@
 
 ## Phase 3 — Bots
 
-- [ ] `BotDirector` spawns bots from spawn points
+- [x] `BotDirector` spawns bots from spawn points
 - [x] Server-only AI; clients see replicated enemy snapshots
-- [ ] `BotDifficultyProfile` ScriptableObject
-- [ ] Scout / Trooper / Heavy / Sniper archetypes
-- [ ] Per-mission profiles
+- [x] `BotDifficultyProfile` ScriptableObject
+- [x] Scout / Trooper / Heavy / Sniper archetypes
+- [x] Per-mission profiles
 - [x] Server kill claims update the shared objective
 - [x] Networked enemy damage and health-bar sync
 

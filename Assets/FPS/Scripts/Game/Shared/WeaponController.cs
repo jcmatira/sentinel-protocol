@@ -52,6 +52,9 @@ namespace Unity.FPS.Game
 
         [Tooltip("The projectile prefab")] public ProjectileBase ProjectilePrefab;
 
+        [Tooltip("Multiplier applied to the damage of projectiles fired by this weapon (1 = unchanged)")]
+        public float DamageMultiplier = 1f;
+
         [Tooltip("Minimum duration between two shots")]
         public float DelayBetweenShots = 0.5f;
 
@@ -449,6 +452,8 @@ namespace Unity.FPS.Game
                 Vector3 shotDirection = GetShotDirectionWithinSpread(WeaponMuzzle);
                 ProjectileBase newProjectile = Instantiate(ProjectilePrefab, WeaponMuzzle.position,
                     Quaternion.LookRotation(shotDirection));
+                if (DamageMultiplier != 1f)
+                    newProjectile.ApplyDamageMultiplier(DamageMultiplier);
                 newProjectile.Shoot(this);
             }
 

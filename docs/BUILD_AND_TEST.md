@@ -124,7 +124,7 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 
 ---
 
-## 4. Current Phase 2 scope
+## 4. Current Phase 2–3 scope
 
 - The host's **START** loads the mission through NGO; every connected client
   follows.
@@ -134,6 +134,15 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 - **Enemies are server-owned:** the server moves them and clients see
   position/health snapshots. Client hits and kills are sent to the server, so
   enemy health bars match on every screen.
+- **Bot waves spawn at scene load:** `BotDirector` reads the mission's
+  `BotDifficultyProfile` from `Resources/BotProfiles` and spawns the wave
+  deterministically on every peer (Foundry: 4 bots total = 2 placed + 2
+  spawned, a Scout and a Trooper; Observatory: 5 total). Server-side AI runs
+  normally; clients freeze the same bots and drive them with snapshots.
+- **Archetypes:** Scout (fast, fragile, spray), Trooper (baseline), Heavy
+  (slow, tanky) and Sniper (stationary turret) are stat variants of the two
+  stock enemy prefabs; difficulty tiers scale count/health/damage/accuracy/
+  reaction/fire-rate on top of the baked Veteran baseline.
 - **Timer and score are synced** from the server. Finishing a mission loads the
   next level / WinScene / LoseScene for every player through NGO.
 - **HUD is per-client:** the crosshair, health, ammo, stance, jetpack, compass
@@ -150,6 +159,13 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 4. Shoot an enemy on one PC: its floating health bar drops on **both** screens,
    and the kill count/timer stay in step.
 5. Clearing the mission sends both players to the next level together.
+6. On Foundry both screens show **4 enemies** (2 placed + `Bot_00_Scout` +
+   `Bot_01_Trooper`) moving and shooting; they look identical on host and
+   client.
+7. Each machine's `Player.log` contains
+   `[BotDirector] Level01_Foundry: spawned 2 bots at Veteran (4 total, 2 placed).`
+8. Killing all 4 bots wins the round (best-of-5 continues to the next round);
+   dying with the squad loses it.
 
 ---
 

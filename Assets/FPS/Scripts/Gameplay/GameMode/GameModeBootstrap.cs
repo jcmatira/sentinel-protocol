@@ -1,3 +1,4 @@
+using Unity.FPS.AI;
 using Unity.FPS.Game;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -48,6 +49,11 @@ namespace Unity.FPS.Gameplay
             // during Warmup. It is installed even when the mode was saved in the scene.
             if (Object.FindAnyObjectByType<RoundManager>() == null)
                 new GameObject("Round Manager").AddComponent<RoundManager>();
+
+            // Spawn the mission's bot wave while the scene is still loading, before any
+            // NetworkSession handler builds the replicated enemy list. Idempotent: in a
+            // network session the other handler may have run first.
+            BotDirector.EnsureSpawned(sceneName);
         }
     }
 }

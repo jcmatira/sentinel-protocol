@@ -23,5 +23,14 @@ namespace Unity.FPS.Game
 
             OnShoot?.Invoke();
         }
+
+        /// <summary>
+        /// Scales the damage this projectile deals. Called by <see cref="WeaponController"/>
+        /// right after instantiation so weapons (bot weapons in particular) can carry a
+        /// per-instance damage multiplier without mutating the shared projectile prefab.
+        /// </summary>
+        public virtual void ApplyDamageMultiplier(float multiplier)
+        {
+        }
     }
 }

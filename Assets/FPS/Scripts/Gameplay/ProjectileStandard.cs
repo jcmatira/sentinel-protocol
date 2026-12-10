@@ -52,6 +52,12 @@ namespace Unity.FPS.Gameplay
         [Tooltip("Area of damage. Keep empty if you don<t want area damage")]
         public DamageArea AreaOfDamage;
 
+        public override void ApplyDamageMultiplier(float multiplier)
+        {
+            if (multiplier != 1f)
+                Damage *= multiplier;
+        }
+
         [Header("Debug")] [Tooltip("Color of the projectile radius debug view")]
         public Color RadiusColor = Color.cyan * 0.2f;
 

@@ -103,7 +103,42 @@ single-player campaign.
 - Enemy animations, muzzle flashes and weapon effects are not replicated;
   client-side enemies are frozen proxies moved by snapshots.
 - Join-in-progress after the mission starts is not supported.
-- The formal round/warmup system and the SENTINEL boss are still Phase 3/5.
+- The SENTINEL boss is still Phase 5.
+
+## Phase 3 status (implemented)
+
+- **Deterministic bot waves:** while a mission scene is still loading,
+  `GameModeBootstrap` — and, defensively, `NetworkSession` right before it
+  builds the enemy list — call `BotDirector.EnsureSpawned(sceneName)`. The
+  wave is derived only from scene content and the mission profile (no random
+  state), so server and clients spawn the same bots with the same names in the
+  same order. The index-based enemy wire IDs stay identical on every peer, and
+  the new bots go through the usual `ConfigureClientEnemies` path, which
+  disables their AI on clients.
+- **Spawn points:** `SpawnManager` collects candidates from `SpawnPoint`
+  markers, falling back to the enemies already placed in the level (then the
+  players), sorted by hierarchy path exactly like the enemy list. Spawn poses
+  snap to the NavMesh and use a golden-angle ring offset so bots never stack.
+- **Profiles:** `Assets/FPS/Resources/BotProfiles/<scene>.asset` bakes the
+  Veteran baseline per mission (Foundry: 4 bots Scout+Trooper; Observatory: 5
+  Scout+Trooper+Sniper, counting the enemies placed in the scene).
+  `BotDifficultyTier` (Recruit / Veteran / Elite / Nightmare) scales bot
+  count, health, damage, accuracy, reaction time and fire rate on top;
+  `BotDirector.Difficulty` is the hook the lobby will set.
+- **Archetypes:** stat variants over the two existing prefabs — Scout (fast,
+  fragile, spray), Trooper (prefab baseline), Heavy (slow, tanky, hard
+  hits) and Sniper (stationary turret, long range, slow high-damage shots).
+  A per-weapon `WeaponController.DamageMultiplier` applies damage scaling to
+  the spawned projectile only, so shared projectile prefabs are never mutated.
+
+### Phase 3 limitations
+
+- Levels have no `SpawnPoint` markers yet; spawn candidates are synthesised
+  from the enemies placed in the scene until markers are placed in the editor.
+- The wave composition is a weighted cycle of the profile's archetype mix,
+  not a hand-authored slot-by-slot layout.
+- Bot waves are spawned fresh on every round reload (the scene reload
+  destroys them with the level), which is intended.
 
 ---
 
@@ -168,9 +203,9 @@ out of scope.
 | `NetworkBootstrap` | Host / join, connection approval, max players |
 | `MatchFlowManager` | 4-mission rotation, intermission, results, session score |
 | `RoundManager` | State machine, timers, round/match score, win checks, respawns |
-| `BotDirector` | Reads the mission profile, spawns bots, tracks alive count |
+| `BotDirector` | Reads the mission profile, spawns the wave at scene load |
 | `BotDifficultyProfile` | ScriptableObject: counts, stats, archetype mix |
-| `SpawnPoint` / `SpawnManager` | Human and bot spawn selection |
+| `SpawnPoint` / `SpawnManager` | Bot spawn markers and candidate selection |
 | `SpectatorController` | Free-cam / follow teammate after death |
 | `RoundHUD` | Round timer, alive counts, score, mission name |
 | `Scoreboard` | Optional post-round summary |
