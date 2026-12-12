@@ -63,13 +63,17 @@
 
 ## Phase 4 — Missions 1–2 converted
 
-- [ ] Human + bot spawns on Foundry
-- [ ] Human + bot spawns on Observatory
-- [ ] NavMesh verification in build
-- [ ] Round HUD integration
-- [ ] Best-of-5 playable on both maps
+- [x] Human + bot spawns on Foundry
+- [x] Human + bot spawns on Observatory
+- [x] NavMesh verification in build
+- [x] Round HUD integration
+- [x] Best-of-5 playable on both maps
 
 **Milestone:** two-mission co-op session on LAN.
+
+Verified in-build: `-sentinel-mission` passes on both maps and
+`-sentinel-rounds` plays the whole campaign (Foundry 3-0 → Observatory 3-0 →
+WinScene) with 63 checks and no exceptions.
 
 ## Phase 5 — Missions 3–4
 

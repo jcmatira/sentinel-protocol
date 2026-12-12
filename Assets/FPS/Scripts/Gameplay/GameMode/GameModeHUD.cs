@@ -304,9 +304,10 @@ namespace Unity.FPS.Gameplay
         }
 
         /// <summary>
-        /// Shows the Warmup countdown. The RoundManager is looked up once: it is created by the
-        /// scene bootstrap in the same frame as this HUD, so a plain field assignment in
-        /// <see cref="Create"/> could miss it.
+        /// Shows the Warmup countdown and, between rounds, the Intermission countdown.
+        /// The RoundManager is looked up once: it is created by the scene bootstrap in the
+        /// same frame as this HUD, so a plain field assignment in <see cref="Create"/> could
+        /// miss it.
         /// </summary>
         void UpdateRoundPhase()
         {
@@ -316,13 +317,23 @@ namespace Unity.FPS.Gameplay
                 m_Round = FindAnyObjectByType<RoundManager>();
             }
 
-            bool inWarmup = m_Round != null && m_Round.CurrentPhase == RoundManager.Phase.Warmup;
+            string label = null;
+            if (m_Round != null)
+            {
+                int seconds = Mathf.CeilToInt(m_Round.PhaseTimeRemaining);
+                if (m_Round.CurrentPhase == RoundManager.Phase.Warmup)
+                    label = "GET READY   " + seconds;
+                else if (m_Round.CurrentPhase == RoundManager.Phase.Intermission &&
+                         m_Mode != null && m_Mode.BestOfFive)
+                    label = "NEXT ROUND   " + seconds;
+            }
 
-            if (m_PhaseText.gameObject.activeSelf != inWarmup)
-                m_PhaseText.gameObject.SetActive(inWarmup);
+            bool show = label != null;
+            if (m_PhaseText.gameObject.activeSelf != show)
+                m_PhaseText.gameObject.SetActive(show);
 
-            if (inWarmup)
-                m_PhaseText.text = "GET READY   " + Mathf.CeilToInt(m_Round.PhaseTimeRemaining);
+            if (show)
+                m_PhaseText.text = label;
         }
 
         /// <summary>

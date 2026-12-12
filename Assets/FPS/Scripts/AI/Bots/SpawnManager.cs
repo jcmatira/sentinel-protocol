@@ -17,9 +17,10 @@ namespace Unity.FPS.AI
         public int CandidateCount => m_Positions.Count;
 
         /// <summary>
-        /// Fallback chain: explicit SpawnPoint markers, then the enemies placed in the scene,
-        /// then the players, then the origin. Called once per scene load, before any bot is
-        /// spawned, so it only ever sees scene content.
+        /// Fallback chain: explicit Bot-role SpawnPoint markers, then the enemies placed in
+        /// the scene, then the players, then the origin. Called once per scene load, before
+        /// any bot is spawned, so it only ever sees scene content. Player-role markers are
+        /// ignored here - they belong to the human squad.
         /// </summary>
         public void Build()
         {
@@ -29,7 +30,12 @@ namespace Unity.FPS.AI
             SpawnPoint[] markers = FindObjectsByType<SpawnPoint>();
             Array.Sort(markers, CompareByHierarchy);
             for (int i = 0; i < markers.Length; i++)
+            {
+                if (markers[i].SpawnRole != SpawnPoint.Role.Bot)
+                    continue;
+
                 Add(markers[i].transform);
+            }
 
             if (m_Positions.Count == 0)
             {

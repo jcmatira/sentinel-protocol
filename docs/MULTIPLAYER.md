@@ -133,12 +133,54 @@ single-player campaign.
 
 ### Phase 3 limitations
 
-- Levels have no `SpawnPoint` markers yet; spawn candidates are synthesised
-  from the enemies placed in the scene until markers are placed in the editor.
+- Levels had no `SpawnPoint` markers yet; spawn candidates were synthesised
+  from the enemies placed in the scene. *(Resolved in Phase 4 — both mission
+  levels now carry authored markers.)*
 - The wave composition is a weighted cycle of the profile's archetype mix,
   not a hand-authored slot-by-slot layout.
 - Bot waves are spawned fresh on every round reload (the scene reload
   destroys them with the level), which is intended.
+
+## Phase 4 status (implemented)
+
+- **Authored spawn markers:** `Tools ▸ Missions ▸ Setup Mission Spawns`
+  creates `Mission Spawns/Player` (four markers laid out on the exact grid
+  `NetworkSession` used to hard-code at the level start) and
+  `Mission Spawns/Bot` (one per enemy placed in the level) in both mission
+  scenes. The tool is idempotent and snaps every marker onto the ground with
+  a downward probe that skips triggers, the level start's controller and the
+  placed enemies themselves — the levels' single-player start sits *below*
+  the floor mesh, and a marker inheriting that Y would spawn avatars inside
+  geometry, where the character controller depenetrates sideways as well as
+  up.
+- **Role-aware markers:** `SpawnPoint` carries `Role { Bot, Player }` and
+  `FindPlayerSpawns()` returns the Player markers sorted by hierarchy path.
+  `SpawnManager.Build()` reads only Bot markers (then the old fallback
+  chain); `NetworkSession.ServerSpawnPlayers` places each client on a
+  Player marker (index-wrapped) and keeps the scene-start + grid fallback
+  for levels that have no markers yet.
+- **Round HUD:** the match line shows `ROUND n   x - y`, the intermission
+  banner counts down to `NEXT ROUND n+1`, and the round result banner shows
+  `ROUND WON` / `ROUND LOST` with the running match score.
+- **Bug fix:** the directional light's `FollowPlayer` re-acquires its
+  target instead of throwing `NullReferenceException` when a round reload
+  swaps the player under it (previously hundreds of exceptions per campaign).
+- **Verified in build:** the flag-gated smoke tests `-sentinel-mission
+  <SceneName>` (one round of one mission) and `-sentinel-rounds` (the whole
+  campaign) both pass on the standalone build with zero exceptions; the
+  rounds test asserts squad avatars standing on the authored markers, wave
+  size vs profile, bots on the baked NavMesh, HUD lines, score credit and
+  the round reload for all six rounds.
+
+### Phase 4 limitations
+
+- Only Foundry and Observatory are converted; a level without markers still
+  falls back to the scene start plus the hard-coded grid.
+- Re-running the setup tool re-snaps marker heights to the ground but keeps
+  marker X/Z (and never re-creates markers), so hand-placed positions
+  survive.
+- The automated runs use a single host player; the 2–4 machine LAN test is
+  still Phase 6 work.
 
 ---
 
@@ -263,6 +305,10 @@ Win checks (server only):
 2. **LAN:** build a Linux/Windows standalone, run it on 2–4 machines.
    Host IP: `hostname -I` (Linux) or `ipconfig` (Windows).
 3. Watch NGO logs for scene-sync, spawn and ownership errors.
+4. **Automated:** the standalone build ships flag-gated self-tests
+   (`-sentinel-mission <SceneName>`, `-sentinel-rounds`) that play a round or
+   the whole campaign and assert spawns, NavMesh, HUD and score — see
+   `BUILD_AND_TEST.md` §4.
 
 ## 9. Known traps in this codebase
 

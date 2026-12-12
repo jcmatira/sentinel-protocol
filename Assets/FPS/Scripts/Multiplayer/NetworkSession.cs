@@ -578,11 +578,30 @@ namespace Unity.FPS.Multiplayer
             // session that copy is replaced by one spawned NetworkObject per client.
             DisableLocalScenePlayer();
 
+            // Authored Player markers (Tools > Missions > Setup Mission Spawns) decide where
+            // the squad starts and respawns. Levels without markers keep the original
+            // single-player start plus a small grid so every player has room to move.
+            SpawnPoint[] playerSpawns = SpawnPoint.FindPlayerSpawns();
+
             int index = 0;
             foreach (ulong clientId in Manager.ConnectedClientsIds)
             {
-                Vector3 offset = new Vector3((index % 2) * 1.5f, 0f, (index / 2) * 1.5f);
-                GameObject instance = Instantiate(prefab, origin + offset, rotation);
+                Vector3 position;
+                Quaternion spawnRotation;
+                if (playerSpawns.Length > 0)
+                {
+                    SpawnPoint spawn = playerSpawns[index % playerSpawns.Length];
+                    position = spawn.transform.position;
+                    spawnRotation = spawn.transform.rotation;
+                }
+                else
+                {
+                    Vector3 offset = new Vector3((index % 2) * 1.5f, 0f, (index / 2) * 1.5f);
+                    position = origin + offset;
+                    spawnRotation = rotation;
+                }
+
+                GameObject instance = Instantiate(prefab, position, spawnRotation);
                 NetworkObject networkObject = instance.GetComponent<NetworkObject>();
 
                 if (networkObject == null)
@@ -593,7 +612,7 @@ namespace Unity.FPS.Multiplayer
                 }
 
                 networkObject.SpawnWithOwnership(clientId, true);
-                m_SpawnPoints[clientId] = (origin + offset, rotation);
+                m_SpawnPoints[clientId] = (position, spawnRotation);
                 index++;
             }
         }

@@ -124,13 +124,15 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 
 ---
 
-## 4. Current Phase 2–3 scope
+## 4. Current Phase 2–4 scope
 
 - The host's **START** loads the mission through NGO; every connected client
   follows.
-- One networked player spawns per client at the level start; players see each
-  other, move independently and show a visible robot avatar (the Microgame
-  player has no third-person mesh, so remote copies build one at runtime).
+- One networked player spawns per client on the level's authored **Player
+  markers** (`Mission Spawns/Player`, created and ground-snapped by
+  `Tools ▸ Missions ▸ Setup Mission Spawns`); players see each other, move
+  independently and show a visible robot avatar (the Microgame player has no
+  third-person mesh, so remote copies build one at runtime).
 - **Enemies are server-owned:** the server moves them and clients see
   position/health snapshots. Client hits and kills are sent to the server, so
   enemy health bars match on every screen.
@@ -143,6 +145,10 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
   (slow, tanky) and Sniper (stationary turret) are stat variants of the two
   stock enemy prefabs; difficulty tiers scale count/health/damage/accuracy/
   reaction/fire-rate on top of the baked Veteran baseline.
+- **Best-of-5 round loop on both maps:** rounds run through the full
+  state machine (warmup → combat → round end → intermission), the HUD shows
+  the running `ROUND n   x - y` match line and the result banner, and
+  clearing a mission carries the match score into the next mission.
 - **Timer and score are synced** from the server. Finishing a mission loads the
   next level / WinScene / LoseScene for every player through NGO.
 - **HUD is per-client:** the crosshair, health, ammo, stance, jetpack, compass
@@ -166,6 +172,35 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
    `[BotDirector] Level01_Foundry: spawned 2 bots at Veteran (4 total, 2 placed).`
 8. Killing all 4 bots wins the round (best-of-5 continues to the next round);
    dying with the squad loses it.
+
+### Automated smoke tests (no second PC needed)
+
+The standalone builds contain two flag-gated self-tests. They do nothing
+unless the flag is passed, so a normal launch is unaffected; each prints
+`[SMOKE]` / `[ROUNDS]` lines and exits 0 only when every check passed.
+
+```bash
+cd Builds/Linux   # or Builds\windows on Windows
+
+# One round of one mission (host only):
+./SentinelProtocol -batchmode -nographics -sentinel-mission Level01_Foundry -logFile smoke.log
+./SentinelProtocol -batchmode -nographics -sentinel-mission Level02_Observatory -logFile smoke.log
+
+# Whole campaign: Foundry 3-0 -> Observatory 3-0 -> WinScene
+# (round tails shrunk to 1s, host invincible, each wave killed at combat start):
+./SentinelProtocol -batchmode -nographics -sentinel-rounds -logFile rounds.log
+```
+
+- `-sentinel-mission <SceneName>` asserts: host online, mission scene
+  loaded, round in combat, squad avatar spawned, wave size matches the
+  mission profile, round HUD present with the right match line, every bot on
+  the baked NavMesh with a complete path to the squad. Look for
+  `[SMOKE] RESULT: PASS`.
+- `-sentinel-rounds` additionally asserts, per round: squad avatars standing
+  on the authored Player markers, round reload, score credit and banner
+  text, the match line advancing (`ROUND 2   1 - 0`, …) and the match score
+  resetting when the campaign moves to the next mission. Look for
+  `[ROUNDS] RESULT: PASS` and `0` exceptions in the log.
 
 ---
 
