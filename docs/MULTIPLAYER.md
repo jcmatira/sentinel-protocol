@@ -103,7 +103,6 @@ single-player campaign.
 - Enemy animations, muzzle flashes and weapon effects are not replicated;
   client-side enemies are frozen proxies moved by snapshots.
 - Join-in-progress after the mission starts is not supported.
-- The SENTINEL boss is still Phase 5.
 
 ## Phase 3 status (implemented)
 
@@ -121,7 +120,8 @@ single-player campaign.
   snap to the NavMesh and use a golden-angle ring offset so bots never stack.
 - **Profiles:** `Assets/FPS/Resources/BotProfiles/<scene>.asset` bakes the
   Veteran baseline per mission (Foundry: 4 bots Scout+Trooper; Observatory: 5
-  Scout+Trooper+Sniper, counting the enemies placed in the scene).
+  Scout+Trooper+Sniper; Depot: 10; Core: 20 = 14 placed boss parts + 6
+  spawned, counting the enemies placed in the scene).
   `BotDifficultyTier` (Recruit / Veteran / Elite / Nightmare) scales bot
   count, health, damage, accuracy, reaction time and fire rate on top;
   `BotDirector.Difficulty` is the hook the lobby will set.
@@ -134,8 +134,8 @@ single-player campaign.
 ### Phase 3 limitations
 
 - Levels had no `SpawnPoint` markers yet; spawn candidates were synthesised
-  from the enemies placed in the scene. *(Resolved in Phase 4 — both mission
-  levels now carry authored markers.)*
+  from the enemies placed in the scene. *(Resolved in Phases 4–5 — all four
+  mission levels now carry authored markers.)*
 - The wave composition is a weighted cycle of the profile's archetype mix,
   not a hand-authored slot-by-slot layout.
 - Bot waves are spawned fresh on every round reload (the scene reload
@@ -174,13 +174,39 @@ single-player campaign.
 
 ### Phase 4 limitations
 
-- Only Foundry and Observatory are converted; a level without markers still
-  falls back to the scene start plus the hard-coded grid.
+- A level without markers still falls back to the scene start plus the
+  hard-coded grid.
 - Re-running the setup tool re-snaps marker heights to the ground but keeps
   marker X/Z (and never re-creates markers), so hand-placed positions
   survive.
 - The automated runs use a single host player; the 2–4 machine LAN test is
   still Phase 6 work.
+
+## Phase 5 status (implemented)
+
+- **Two new mission scenes:** `Level03_Depot` and `Level04_Core` are
+  assembled from Microgame kit prefabs by `Tools ▸ Missions ▸ Build Mission
+  Levels 03 + 04` (`MissionLevelSetup`), cloned from the Foundry template so
+  they inherit the networked round plumbing. The tool re-bakes and persists
+  each scene's NavMesh and fails the build if any spawn marker or boss part
+  is off reachable NavMesh.
+- **Four-mission chain:** `Level02_Observatory` now routes to
+  `Level03_Depot`, which routes to `Level04_Core`, which ends on WinScene.
+  The flag-gated `-sentinel-mission` / `-sentinel-rounds` self-tests cover
+  all four scenes.
+- **Boss encounter (`BossEncounter`):** the Core's 14 boss parts are
+  pre-placed `EnemyController`s (three ShieldNodes, four DefenseTurrets,
+  four DefenseDrones, the Sentinel_Core, two FinalDrones). The component
+  derives phase transitions locally by observing their deaths, so no extra
+  wire messages are needed: AI mutations apply on non-remote clients only,
+  while the core's vulnerability (`Health.Invincible`) updates on every peer
+  so clients never deadlock on a host-only state.
+- **Profiles:** Depot spawns a 10-bot wave, Core a 6-bot wave on top of the
+  14 placed parts (20 total), both with the Veteran Trooper/Heavy/Sniper mix.
+- **Verified in build:** `-sentinel-mission Level03_Depot`,
+  `-sentinel-mission Level04_Core` and the full `-sentinel-rounds` campaign
+  (Foundry → Observatory → Depot → Core → WinScene, 123 checks) pass on the
+  standalone build with zero exceptions.
 
 ---
 

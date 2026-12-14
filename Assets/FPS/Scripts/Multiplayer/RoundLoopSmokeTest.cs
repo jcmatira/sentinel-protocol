@@ -14,17 +14,20 @@ namespace Unity.FPS.Multiplayer
     ///
     ///   SentinelProtocol -batchmode -nographics -sentinel-rounds
     ///
-    /// Hosts a one-player LAN session from the menu and plays the whole two-mission
+    /// Hosts a one-player LAN session from the menu and plays the whole four-mission
     /// campaign exactly the way a real session does it:
     ///
-    ///   IntroMenu -> FOUNDRY (3 round wins) -> OBSERVATORY (3 round wins) -> WinScene
+    ///   IntroMenu -> FOUNDRY (3 round wins) -> OBSERVATORY (3 round wins)
+    ///             -> DEPOT (3 round wins)   -> CORE (3 round wins) -> WinScene
     ///
     /// Round tails are shortened (RoundEnd/Intermission = 1s) and the host player is made
     /// invincible so an AFK squad cannot flip a round; each wave is killed the moment
-    /// combat opens. Verifies per round: avatars standing on the authored Player markers,
+    /// combat opens (the kill sweep also drops the SENTINEL boss's invincible phases, so
+    /// the Core mission plays through BossEncounter to its victory condition). Verifies
+    /// per round: avatars standing on the authored Player markers,
     /// wave size vs the mission profile, mobile bots on the baked NavMesh, the round HUD
     /// match line and result banner, score credit, the round reload, the match-score reset
-    /// on the second mission, both campaign scene transitions, and zero uncaught
+    /// on each new mission, all three campaign scene transitions, and zero uncaught
     /// exceptions. Prints "[ROUNDS] PASS/FAIL" per check plus a final
     /// "[ROUNDS] RESULT: PASS|FAIL" and exits 0/1. Never runs without the flag.
     /// </summary>
@@ -34,9 +37,11 @@ namespace Unity.FPS.Multiplayer
         const string k_Flag = "-sentinel-rounds";
         const string k_Mission1 = "Level01_Foundry";
         const string k_Mission2 = "Level02_Observatory";
+        const string k_Mission3 = "Level03_Depot";
+        const string k_Mission4 = "Level04_Core";
         const string k_EndScene = "WinScene";
-        const float k_Deadline = 420f;
-        const float k_Watchdog = 480f;
+        const float k_Deadline = 780f;
+        const float k_Watchdog = 840f;
 
         static bool s_Requested;
 
@@ -96,7 +101,7 @@ namespace Unity.FPS.Multiplayer
         IEnumerator Run()
         {
             Debug.Log("[ROUNDS] Best-of-5 loop test: " + k_Mission1 + " -> " + k_Mission2 +
-                      " -> " + k_EndScene + ".");
+                      " -> " + k_Mission3 + " -> " + k_Mission4 + " -> " + k_EndScene + ".");
 
             m_Session = NetworkSession.EnsureExists();
             Check(m_Session.StartHost(), "host started");
@@ -106,7 +111,13 @@ namespace Unity.FPS.Multiplayer
             yield return RunMatch(k_Mission1, k_Mission2);
             if (m_Abort) { Finish(); yield break; }
 
-            yield return RunMatch(k_Mission2, k_EndScene);
+            yield return RunMatch(k_Mission2, k_Mission3);
+            if (m_Abort) { Finish(); yield break; }
+
+            yield return RunMatch(k_Mission3, k_Mission4);
+            if (m_Abort) { Finish(); yield break; }
+
+            yield return RunMatch(k_Mission4, k_EndScene);
             if (m_Abort) { Finish(); yield break; }
 
             Check(ActiveScene() == k_EndScene, "campaign ended on " + k_EndScene);

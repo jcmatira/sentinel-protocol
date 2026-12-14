@@ -22,6 +22,8 @@ WinScene
 LoseScene
 Level01_Foundry
 Level02_Observatory
+Level03_Depot
+Level04_Core
 ```
 
 Then **Build** (or **Build And Run**).
@@ -185,8 +187,10 @@ cd Builds/Linux   # or Builds\windows on Windows
 # One round of one mission (host only):
 ./SentinelProtocol -batchmode -nographics -sentinel-mission Level01_Foundry -logFile smoke.log
 ./SentinelProtocol -batchmode -nographics -sentinel-mission Level02_Observatory -logFile smoke.log
+./SentinelProtocol -batchmode -nographics -sentinel-mission Level03_Depot -logFile smoke.log
+./SentinelProtocol -batchmode -nographics -sentinel-mission Level04_Core -logFile smoke.log
 
-# Whole campaign: Foundry 3-0 -> Observatory 3-0 -> WinScene
+# Whole campaign: Foundry -> Observatory -> Depot -> Core -> WinScene
 # (round tails shrunk to 1s, host invincible, each wave killed at combat start):
 ./SentinelProtocol -batchmode -nographics -sentinel-rounds -logFile rounds.log
 ```
@@ -211,7 +215,8 @@ in WebGL builds because browsers cannot host a UDP listen server.
 
 1. **File ▸ Build Profiles** → **Add Build Profile** → **WebGL**.
 2. Use the same scene list:
-   `IntroMenu, WinScene, LoseScene, Level01_Foundry, Level02_Observatory`.
+   `IntroMenu, WinScene, LoseScene, Level01_Foundry, Level02_Observatory,
+   Level03_Depot, Level04_Core`.
 3. Build, then **serve the folder over HTTP**. Do not open `index.html` with
    `file://`.
    - Easiest: use Unity's **Build And Run** (it starts a local server), or

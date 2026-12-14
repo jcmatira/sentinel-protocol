@@ -42,33 +42,41 @@ reaction time, fire rate, and new archetypes.
 
 ---
 
-## Implemented today — two-level campaign
+## Implemented — four-mission co-op campaign
 
 ```
-IntroMenu -> LEVEL 1 · FOUNDRY (Level01_Foundry) -> LEVEL 2 · OBSERVATORY (Level02_Observatory) -> WinScene
+IntroMenu -> LEVEL 1 · FOUNDRY (Level01_Foundry) -> LEVEL 2 · OBSERVATORY (Level02_Observatory) -> LEVEL 3 · DEPOT (Level03_Depot) -> LEVEL 4 · THE CORE (Level04_Core) -> WinScene
 ```
 
-| | Level 1 — FOUNDRY | Level 2 — OBSERVATORY |
-|---|---|---|
-| Scene | `Assets/FPS/Scenes/Level01_Foundry.unity` | `Assets/FPS/Scenes/Level02_Observatory.unity` |
-| Theme | Underground foundry / dungeon | Multi-floor observatory with pit and balcony |
-| Bots | 2 (HoverBot + Turret) | 3 (2 × HoverBot + Turret) |
-| Time | 150 s | 180 s |
-| Pickups | 2 × health | 6 × health, Shotgun, Grenade Launcher |
-| Next | Level02_Observatory | WinScene |
+| | Level 1 — FOUNDRY | Level 2 — OBSERVATORY | Level 3 — DEPOT | Level 4 — THE CORE |
+|---|---|---|---|---|
+| Scene | `Assets/FPS/Scenes/Level01_Foundry.unity` | `Assets/FPS/Scenes/Level02_Observatory.unity` | `Assets/FPS/Scenes/Level03_Depot.unity` | `Assets/FPS/Scenes/Level04_Core.unity` |
+| Theme | Underground foundry / dungeon | Multi-floor observatory with pit and balcony | Loading yard + corridor wings, red emergency lighting | SENTINEL arena: pit ring, core dais, shield platforms, cyan glow |
+| Bots | 2 (HoverBot + Turret) | 3 (2 × HoverBot + Turret) | wave of 10 (Trooper/Heavy/Sniper mix) | 14 placed boss parts + wave of 6 (20 total) |
+| Time | 150 s | 180 s | 210 s | 300 s |
+| Pickups | 2 × health | 6 × health, Shotgun, Grenade Launcher | 2 × health | — |
+| Next | Level02_Observatory | Level03_Depot | Level04_Core | WinScene |
 
-Both levels are assembled entirely from the Microgame prefab kits
-(`Assets/FPS/Prefabs`): Floors, Walls, Dungeon, Rooms, MainLvl sections,
-`Enemy_*`, `Pickup_*`, `Player`, `GameManager`, `VFX_*`, `Directional Light`.
+All four levels are assembled entirely from the Microgame prefab kits
+(`Assets/FPS/Prefabs`): Floors, Walls, Dungeon, Rooms, Catwalk, Steps,
+MainLvl sections, `Enemy_*`, `Pickup_*`, `Player`, `GameManager`, `VFX_*`,
+`Directional Light`.
 
 ### Setup
 
 1. Open Unity.
 2. Run **Tools ▸ Levels ▸ Setup Two-Level Campaign**.
-   - Adds a configured `Game Mode Manager` to both scenes.
-   - Registers `Level02_Observatory` in the Build Profiles scene list.
-3. Build Profiles scene list order:
-   `IntroMenu, WinScene, LoseScene, Level01_Foundry, Level02_Observatory`.
+   - Adds a configured `Game Mode Manager` to both original scenes.
+   - Registers the scenes in the Build Profiles scene list.
+3. Run **Tools ▸ Missions ▸ Setup Mission Spawns** (Levels 1–2) and
+   **Tools ▸ Missions ▸ Build Mission Levels 03 + 04** (Levels 3–4).
+   - The Level 03/04 tool assembles both scenes from kit prefabs, re-bakes
+     and persists their NavMesh, validates every spawn marker and boss part
+     on reachable NavMesh, creates their BotProfiles, points Level02 at
+     Level03 and registers the scenes in the Build Settings.
+4. Build Profiles scene list order:
+   `IntroMenu, WinScene, LoseScene, Level01_Foundry, Level02_Observatory,
+   Level03_Depot, Level04_Core`.
 
 ---
 
@@ -82,7 +90,7 @@ Counter-Strike-style co-op campaign.
 | 1 | COLD START | FOUNDRY | existing `Level01_Foundry` | Tight dungeon, close-range scouts |
 | 2 | DEAD SIGNAL | OBSERVATORY | existing `Level02_Observatory` | Vertical, mixed ranges |
 | 3 | SUPPLY LINE | DEPOT | new — Dungeon + Rooms kit | Corridors + open yard, heavies |
-| 4 | JUDGMENT | THE CORE | new — Catwalk/Balcony + custom core room | Open arena, boss encounter |
+| 4 | JUDGMENT | THE CORE | new — MainLvl Section3 + Steps kit | Open arena, boss encounter |
 
 ## Per-map requirements
 
@@ -109,20 +117,27 @@ Every mission scene needs:
 - Good for snipers; add sightline breaks so WATCHER turrets are not oppressive.
 - Bots: mix of HOUND and WATCHER, one ENFORCER.
 
-### DEPOT (new)
-- Dungeon/Room kit: a central loading yard surrounded by corridors and catwalks.
-- Chokepoints for BULWARK heavies; side tunnels for flanking.
-- Bots: BULWARK, HOUND, WATCHER.
-- Theme: fuel lines, warning stripes, red emergency lighting.
+### DEPOT (built)
+- Central loading yard (`Floor_9x9` + `Room_Medium` with N/E/S/W doors) with
+  three corridor wings (`Dun_Hall` + `Floor_3x3` slabs): north annex, east
+  annex, and a west `Cat_Hall_Mix` gallery. Sealing `Wall_4m` pieces keep the
+  gallery's far end closed.
+- `HighStep` / `HighStep_Double` cover in the yard are the chokepoints for
+  the Heavy archetype; the wings are the flank routes.
+- Ten bot markers across yard, wings, annexes and gallery; 2 health pickups.
+- Theme: red emergency lighting, floor/door signs, dust volume.
 
-### THE CORE (new)
-- Catwalk/Balcony kit around a central pit housing SENTINEL.
-- Three shield-node platforms around the core.
-- Arena must support a three-phase boss:
-  1. shield nodes + elites
-  2. defense turrets + drone waves
-  3. exposed core + final wave
-- Layout must give four players room to split and regroup.
+### THE CORE (built)
+- Arena shell from the MainLvl Section3 kit: `Base_Floor` + `Base_Wall`
+  (45 m footprint) around a closed `Pit_Walls` ring.
+- Core dais (`HighStep`) in the pit plus three shield-node platforms at the
+  pit's north/east/west edges.
+- Boss parts, all placed `EnemyController`s gated by `BossEncounter`:
+  1. three ShieldNodes (dormant until the wave starts)
+  2. four DefenseTurrets + four DefenseDrones (wake when the nodes die)
+  3. the Sentinel_Core (250 HP) + two FinalDrones when the grid falls
+- Eight wave markers on the arena edge spawn the 6-bot profile wave
+  (20 enemies total); cold cyan lighting, dust over the pit.
 
 ## Prefab usage (rubric note)
 
@@ -130,7 +145,7 @@ Every level is built from the Microgame prefabs. No custom meshes are required.
 New maps should continue that rule so the project stays consistent and the
 "made with prefabs" requirement is visible in every scene.
 
-## Build settings (planned)
+## Build settings
 
 ```
 IntroMenu
@@ -138,6 +153,6 @@ WinScene
 LoseScene
 Level01_Foundry        <- FOUNDRY
 Level02_Observatory   <- OBSERVATORY
-Depot            <- SUPPLY LINE
-Core             <- JUDGMENT
+Level03_Depot         <- SUPPLY LINE
+Level04_Core          <- JUDGMENT
 ```

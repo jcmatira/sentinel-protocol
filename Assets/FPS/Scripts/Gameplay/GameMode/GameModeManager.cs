@@ -8,8 +8,9 @@ namespace Unity.FPS.Gameplay
     /// <summary>
     /// "Blackout Protocol" - a small, self-contained gameplay mode for the FPS Microgame.
     ///
-    /// This script also drives the two-level campaign:
-    ///   Level 1 (Level01_Foundry / FOUNDRY)  -> Level 2 (Level02_Observatory / OBSERVATORY) -> WinScene
+    /// This script also drives the four-level campaign:
+    ///   Level 1 (Level01_Foundry / FOUNDRY)    -> Level 2 (Level02_Observatory / OBSERVATORY)
+    ///   -> Level 3 (Level03_Depot / DEPOT)      -> Level 4 (Level04_Core / CORE) -> WinScene
     ///
     /// RULES
     ///  * Destroy every hostile bot in the level.
@@ -183,7 +184,7 @@ namespace Unity.FPS.Gameplay
 
         /// <summary>
         /// Fallback configuration used when the mode auto-installs itself (no GameModeManager
-        /// saved in the scene). It keeps the two levels playable even if the Level Setup tool
+        /// saved in the scene). It keeps every level playable even if the Level Setup tool
         /// was not run, and it never overrides values saved in the Inspector.
         /// </summary>
         public void ApplyLevelDefaults(string sceneName)
@@ -203,6 +204,24 @@ namespace Unity.FPS.Gameplay
                     LevelNumber = 2;
                     LevelName = "OBSERVATORY";
                     TimeLimit = 180f;
+                    NextLevelSceneName = "Level03_Depot";
+                    CarryScoreFromPreviousLevel = true;
+                    CarryScoreToNextLevel = true;
+                    break;
+
+                case "Level03_Depot":
+                    LevelNumber = 3;
+                    LevelName = "DEPOT";
+                    TimeLimit = 210f;
+                    NextLevelSceneName = "Level04_Core";
+                    CarryScoreFromPreviousLevel = true;
+                    CarryScoreToNextLevel = true;
+                    break;
+
+                case "Level04_Core":
+                    LevelNumber = 4;
+                    LevelName = "CORE";
+                    TimeLimit = 300f;
                     NextLevelSceneName = string.Empty;
                     CarryScoreFromPreviousLevel = true;
                     CarryScoreToNextLevel = true;

@@ -9,7 +9,7 @@ using UnityEngine;
 namespace Unity.FPS.EditorTools
 {
     /// <summary>
-    /// Adds authored spawn markers to the two mission levels:
+    /// Adds authored spawn markers to the mission levels:
     ///
     ///   Mission Spawns/Player - four Player markers around the level's single-player start
     ///                             (the exact spots the network session used to hard-code as
@@ -37,7 +37,9 @@ namespace Unity.FPS.EditorTools
         static readonly string[] k_MissionScenes =
         {
             "Assets/FPS/Scenes/Level01_Foundry.unity",
-            "Assets/FPS/Scenes/Level02_Observatory.unity"
+            "Assets/FPS/Scenes/Level02_Observatory.unity",
+            "Assets/FPS/Scenes/Level03_Depot.unity",
+            "Assets/FPS/Scenes/Level04_Core.unity"
         };
 
         // Same grid NetworkSession used before markers existed, so converting a level
@@ -162,7 +164,7 @@ namespace Unity.FPS.EditorTools
         /// a session starts, the second stands on its own marker. Taking the highest
         /// qualifying hit matches what a spawning capsule ends up resting on.
         /// </summary>
-        static bool SnapToGround(Transform marker)
+        public static bool SnapToGround(Transform marker)
         {
             Vector3 origin = marker.position + Vector3.up * 1.9f;
             // Triggers (zone volumes, door sensors) are raycast-hittable but a spawning

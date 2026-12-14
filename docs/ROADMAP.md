@@ -77,12 +77,16 @@ WinScene) with 63 checks and no exceptions.
 
 ## Phase 5 — Missions 3–4
 
-- [ ] Build **DEPOT** from the Dungeon/Rooms kit
-- [ ] Build **THE CORE** from the Catwalk/Balcony kit
-- [ ] Spawns, cover, lighting, NavMesh for both
-- [ ] Boss encounter: shield nodes → defense grid → core
+- [x] Build **DEPOT** from the Dungeon/Rooms/Floors kit
+- [x] Build **THE CORE** from the MainLvl/Steps kit
+- [x] Spawns, cover, lighting, NavMesh for both
+- [x] Boss encounter: shield nodes → defense grid → core
 
 **Milestone:** all four missions playable.
+
+Verified in-build: `-sentinel-mission` passes on both new maps and
+`-sentinel-rounds` plays the whole campaign (Foundry → Observatory →
+Depot → Core → WinScene) with 123 checks and no exceptions.
 
 ## Phase 6 — Match flow & polish
 

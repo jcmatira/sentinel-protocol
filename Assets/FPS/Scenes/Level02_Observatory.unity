@@ -1055857,7 +1055857,7 @@ MonoBehaviour:
   TimeLimit: 180
   LevelNumber: 2
   LevelName: OBSERVATORY
-  NextLevelSceneName: 
+  NextLevelSceneName: Level03_Depot
   CarryScoreFromPreviousLevel: 1
   CarryScoreToNextLevel: 1
   ScorePerKill: 100
