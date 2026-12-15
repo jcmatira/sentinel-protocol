@@ -41,6 +41,10 @@ namespace Unity.FPS.Multiplayer
         public bool IsOnline => Manager != null && Manager.IsListening;
         public bool IsHost => Manager != null && Manager.IsHost;
         public bool IsClient => Manager != null && Manager.IsClient;
+
+        /// <summary>True once this machine has an established connection (host or client).</summary>
+        public bool IsConnected => Manager != null && Manager.IsConnectedClient;
+
         public int PlayerCount => Manager != null ? Manager.ConnectedClientsIds.Count : 0;
         public string StatusMessage { get; private set; } = "Offline";
 
@@ -49,6 +53,13 @@ namespace Unity.FPS.Multiplayer
 
         int m_ApprovedClients;
         bool m_SceneEventsHooked;
+
+        // Session role, kept here because the NetworkManager's own flags are already torn
+        // down by the time the disconnect callback runs.
+        bool m_SessionActive;
+        bool m_StartedAsServer;
+        bool m_ShuttingDown;
+        bool m_ReturningToMenu;
 
         const string k_EnemySnapshotMessage = "Sentinel_EnemySnapshot";
         const string k_EnemyKillMessage = "Sentinel_EnemyKill";
@@ -68,6 +79,7 @@ namespace Unity.FPS.Multiplayer
         // Server-side spawn points, so a new round can put every player back where it started.
         readonly Dictionary<ulong, (Vector3 position, Quaternion rotation)> m_SpawnPoints = new();
         bool m_RespawnedThisRound;
+        bool m_PlayerPrefabMissingLogged;
         string m_InitializedSceneName;
         string m_PendingSceneInit;
         float m_NextEnemySnapshotTime;
@@ -123,7 +135,10 @@ namespace Unity.FPS.Multiplayer
             UnregisterMessageHandlers();
 
             if (Instance == this)
+            {
                 Instance = null;
+                SquadHUD.Shutdown();
+            }
 
             if (Manager != null)
                 Destroy(Manager.gameObject);
@@ -195,17 +210,59 @@ namespace Unity.FPS.Multiplayer
             response.Rotation = Quaternion.identity;
         }
 
-        void OnClientConnected(ulong clientId) => SetStatus(BuildStatus());
+        void OnClientConnected(ulong clientId)
+        {
+            SetStatus(BuildStatus());
+
+            // A client that arrives mid-mission is held until the next round boundary, so
+            // tell the squad what is going on.
+            if (m_StartedAsServer && !string.IsNullOrEmpty(m_InitializedSceneName))
+            {
+                DisplayMessageEvent message = Events.DisplayMessageEvent;
+                message.Message = "A teammate joined - they deploy at the next round.";
+                message.DelayBeforeDisplay = 0f;
+                EventManager.Broadcast(message);
+            }
+        }
 
         void OnClientDisconnected(ulong clientId)
         {
-            if (Manager != null && clientId != Manager.LocalClientId)
+            bool wasServer = m_StartedAsServer;
+            bool listening = Manager != null && Manager.IsListening;
+
+            // m_ApprovedClients only means anything on the machine that runs approval.
+            if (wasServer && Manager != null && clientId != Manager.LocalClientId)
                 m_ApprovedClients = Mathf.Max(0, m_ApprovedClients - 1);
 
-            if (Manager != null && Manager.IsListening)
+            if (listening)
                 SetStatus(BuildStatus());
             else
-                SetStatus(Manager != null && Manager.IsHost ? "Offline" : "Disconnected");
+                SetStatus(wasServer ? "Offline" : "Host disconnected");
+
+            // A client that loses the host is stranded in the mission: no snapshots, no
+            // scene changes, no way back to the menu. Return it to IntroMenu instead.
+            if (m_SessionActive && !wasServer && !m_ShuttingDown && !m_ReturningToMenu &&
+                !listening)
+                HandleServerLost();
+        }
+
+        /// <summary>Client: the server went away, so tear the session down and go back to the menu.</summary>
+        void HandleServerLost()
+        {
+            m_ReturningToMenu = true;
+            Shutdown();
+            StartCoroutine(ReturnToMenuAfterServerLoss());
+        }
+
+        System.Collections.IEnumerator ReturnToMenuAfterServerLoss()
+        {
+            yield return null;
+
+            UnityEngine.SceneManagement.SceneManager.LoadScene("IntroMenu");
+            yield return null;
+
+            m_ReturningToMenu = false;
+            SetStatus("Host disconnected - back at the menu");
         }
 
         void OnTransportFailure() => SetStatus("Network transport failure");
@@ -225,8 +282,11 @@ namespace Unity.FPS.Multiplayer
             SetStatus(started ? BuildStatus() : "Failed to host");
             if (started)
             {
+                m_SessionActive = true;
+                m_StartedAsServer = true;
                 HookSceneEvents();
                 RegisterMessageHandlers();
+                SquadHUD.EnsureExists();
             }
             return started;
         }
@@ -252,20 +312,29 @@ namespace Unity.FPS.Multiplayer
             SetStatus(started ? "Connecting to " + address + ":" + port + "..." : "Failed to start client");
             if (started)
             {
+                m_SessionActive = true;
+                m_StartedAsServer = false;
                 HookSceneEvents();
                 RegisterMessageHandlers();
+                SquadHUD.EnsureExists();
             }
             return started;
         }
 
         public void Shutdown()
         {
+            // Guards OnClientDisconnected: a deliberate leave must not be mistaken for
+            // the host vanishing underneath a client.
+            m_ShuttingDown = true;
+
             if (Manager != null && Manager.IsListening)
                 Manager.Shutdown();
 
             UnregisterMessageHandlers();
             m_ApprovedClients = 0;
             m_SceneEventsHooked = false;
+            m_SessionActive = false;
+            m_StartedAsServer = false;
 
             // The next session starts a fresh best-of-5.
             m_MatchRound = 1;
@@ -275,6 +344,9 @@ namespace Unity.FPS.Multiplayer
             m_RoundAdvanced = false;
             m_MatchComplete = false;
 
+            SquadHUD.Shutdown();
+
+            m_ShuttingDown = false;
             SetStatus("Offline");
         }
 
@@ -317,6 +389,16 @@ namespace Unity.FPS.Multiplayer
 
         void Update()
         {
+            // A client whose host disappeared is left frozen in the mission: no enemy
+            // snapshots, no scene changes, no way back to the menu. The disconnect callback
+            // covers the graceful case; this covers a host that just went away.
+            if (m_SessionActive && !m_StartedAsServer && !m_ShuttingDown && !m_ReturningToMenu &&
+                Manager != null && !Manager.IsListening)
+            {
+                HandleServerLost();
+                return;
+            }
+
             // StartHost/StartClient normally create the scene manager synchronously,
             // but hooking here also covers a delayed initialization.
             if (!m_SceneEventsHooked && Manager != null && Manager.IsListening && Manager.SceneManager != null)
@@ -407,6 +489,10 @@ namespace Unity.FPS.Multiplayer
         /// Server: the moment a round opens, everyone is back on their feet at their spawn
         /// point - belt and braces on top of the per-level player spawn, so a best-of-5
         /// rematch always starts from a clean state.
+        ///
+        /// The round boundary is also where a client that joined mid-mission gets its
+        /// avatar: the mission keeps running for the squad already in it, and nobody
+        /// spawns into live combat.
         /// </summary>
         void TickRespawn()
         {
@@ -416,9 +502,42 @@ namespace Unity.FPS.Multiplayer
                 return;
             }
 
+            if (m_RespawnedThisRound)
+                return;
+
+            if (HasMissingAvatar())
+                ServerSpawnPlayers();
+
             // Players can exist a frame after the phase opens, so only latch once they do.
-            if (!m_RespawnedThisRound && RespawnAllPlayers())
+            if (RespawnAllPlayers())
                 m_RespawnedThisRound = true;
+        }
+
+        /// <summary>True while some connected client has no avatar in the level yet.</summary>
+        bool HasMissingAvatar()
+        {
+            if (Manager == null)
+                return false;
+
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            foreach (ulong clientId in Manager.ConnectedClientsIds)
+            {
+                bool found = false;
+                for (int i = 0; i < players.Length; i++)
+                {
+                    if (players[i] != null && players[i].IsSpawned &&
+                        players[i].OwnerClientId == clientId)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                    return true;
+            }
+
+            return false;
         }
 
         bool RespawnAllPlayers()
@@ -565,8 +684,15 @@ namespace Unity.FPS.Multiplayer
             GameObject prefab = Resources.Load<GameObject>(PlayerPrefabResourcePath);
             if (prefab == null)
             {
-                Debug.LogError("[Network] Cannot spawn players: no prefab at Resources/" +
-                               PlayerPrefabResourcePath + ". Run Tools > Multiplayer > Setup Network Player Prefab.");
+                // Only once: a missing prefab would otherwise log on every warmup frame.
+                if (!m_PlayerPrefabMissingLogged)
+                {
+                    m_PlayerPrefabMissingLogged = true;
+                    Debug.LogError("[Network] Cannot spawn players: no prefab at Resources/" +
+                                   PlayerPrefabResourcePath +
+                                   ". Run Tools > Multiplayer > Setup Network Player Prefab.");
+                }
+
                 return;
             }
 
@@ -586,6 +712,14 @@ namespace Unity.FPS.Multiplayer
             int index = 0;
             foreach (ulong clientId in Manager.ConnectedClientsIds)
             {
+                // A client that joined mid-mission already got its avatar at the next round
+                // boundary; spawning a second one here would duplicate it.
+                if (HasLiveAvatar(clientId))
+                {
+                    index++;
+                    continue;
+                }
+
                 Vector3 position;
                 Quaternion spawnRotation;
                 if (playerSpawns.Length > 0)
@@ -615,6 +749,20 @@ namespace Unity.FPS.Multiplayer
                 m_SpawnPoints[clientId] = (position, spawnRotation);
                 index++;
             }
+        }
+
+        /// <summary>True when this client already owns a spawned avatar in the level.</summary>
+        bool HasLiveAvatar(ulong clientId)
+        {
+            NetworkPlayer[] players = FindObjectsByType<NetworkPlayer>();
+            for (int i = 0; i < players.Length; i++)
+            {
+                if (players[i] != null && players[i].IsSpawned &&
+                    players[i].OwnerClientId == clientId)
+                    return true;
+            }
+
+            return false;
         }
 
         PlayerCharacterController FindScenePlayer(out Vector3 position, out Quaternion rotation)

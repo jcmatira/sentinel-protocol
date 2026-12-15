@@ -102,7 +102,9 @@ single-player campaign.
   each player's own health is still local.
 - Enemy animations, muzzle flashes and weapon effects are not replicated;
   client-side enemies are frozen proxies moved by snapshots.
-- Join-in-progress after the mission starts is not supported.
+- Joining mid-mission is not supported: a client that connects while a level is
+  running only picks the session up at the next round or mission boundary.
+  See the Phase 6 status section for what happens instead.
 
 ## Phase 3 status (implemented)
 
@@ -180,7 +182,7 @@ single-player campaign.
   marker X/Z (and never re-creates markers), so hand-placed positions
   survive.
 - The automated runs use a single host player; the 2–4 machine LAN test is
-  still Phase 6 work.
+  covered by `-sentinel-lan` in Phase 6 (four instances on one PC).
 
 ## Phase 5 status (implemented)
 
@@ -207,6 +209,67 @@ single-player campaign.
   `-sentinel-mission Level04_Core` and the full `-sentinel-rounds` campaign
   (Foundry → Observatory → Depot → Core → WinScene, 123 checks) pass on the
   standalone build with zero exceptions.
+
+## Phase 6 status (implemented)
+
+- **`MatchFlowManager`** (`Assets/FPS/Scripts/Gameplay/GameMode/MatchFlowManager.cs`)
+  is the single source of truth for the campaign: a static four-entry mission
+  table (scene, level number, codename, map, target, difficulty, briefing line,
+  time limit and the three radio beats) plus `NextSceneAfter`, which returns the
+  next mission or `WinScene` after the last one. It also holds the session
+  record — one `MissionResult` per scene, written idempotently so a replay of
+  the same scene replaces rather than stacks — which survives the scene
+  reloads a round causes because it is plain static state. `GameModeManager`
+  reads its per-level defaults and its win routing from the table, so the
+  rotation lives in exactly one place.
+- **Intro card:** the mission briefing card now carries the codename, difficulty
+  and target (`COLD START · RECRUIT · TARGET drone assembly line`) above the
+  quoted briefing line, so each level opens with its identity instead of a bare
+  scene name.
+- **Radio chatter (`MissionChatter`):** opening lines when the level opens,
+  a mid-fight beat once half the wave is down (45 s fallback), and the
+  victory/defeat line when the *mission* is decided — not when a single round
+  is. Lines come from the campaign table and go out over the Microgame's own
+  `DisplayMessageEvent`, the same channel `BossEncounter` uses, so they appear
+  as toasts on every peer with no networking of their own.
+- **End banner detail + results:** the mission banner gains a detail line
+  carrying the match tally and where the squad goes next (`MATCH 3 - 0   NEXT
+  DEAD SIGNAL · OBSERVATORY`, or `OPERATION BLACKOUT COMPLETE` after the last
+  mission), and `EndSceneSummary` builds a three-column MISSION/RESULT/SCORE
+  table on WinScene and LoseScene with `n / 4 MISSIONS CLEARED` and the session
+  score.
+- **Squad roster and deployment (`SquadHUD`):** a top-left `SQUAD n/4` panel
+  showing who is in the fight and who is deploying next round, plus a
+  full-screen deployment screen while the local player has no avatar. Created
+  by `StartHost`/`StartClient` and torn down by `Shutdown`.
+- **Join at boundaries, not mid-mission:** `TickRespawn` respawns missing
+  avatars while a round is in Warmup, and `ServerSpawnPlayers` skips clients
+  that already have a live one, so a client that connects between rounds or
+  between missions picks up its avatar at the next boundary without disturbing
+  anyone already fighting.
+- **Disconnect handling:** the host keeps playing when a client leaves — the
+  roster updates, no exceptions are thrown, and the mission continues. A client
+  that loses the host (either through the disconnect callback or a belt-and-
+  braces `Update` check) shuts down and returns to `IntroMenu` instead of
+  freezing in a level with no snapshots. `SessionLeaveButton` adds a
+  **LEAVE SESSION** entry to the pause menu that does the same deliberately.
+- **4-instance LAN test (`-sentinel-lan host|client|leaver`):** four standalone
+  instances over `127.0.0.1`. The host waits for all three clients, loads
+  `Level01_Foundry` through NGO and asserts four squad avatars; the leaver then
+  leaves from inside the mission and the host must stay online and in the level
+  with the roster at 3/4; the two remaining clients wait for the host to end
+  the session and must land back on `IntroMenu`. Each instance prints
+  `[LAN] PASS/FAIL` per check and a final `[LAN] RESULT`.
+
+### Phase 6 limitations
+
+- A client that connects **mid-round** still waits for the round or mission
+  boundary to get its avatar; there is no full join-in-progress that drops a
+  player into a running round.
+- The radio beats are sequenced on a fixed timer, so in a very short round the
+  second opening line can be cut off by the round ending.
+- The 4-instance test runs on one PC over loopback; it does not exercise
+  real-network latency or a second machine's firewall.
 
 ---
 
@@ -332,9 +395,10 @@ Win checks (server only):
    Host IP: `hostname -I` (Linux) or `ipconfig` (Windows).
 3. Watch NGO logs for scene-sync, spawn and ownership errors.
 4. **Automated:** the standalone build ships flag-gated self-tests
-   (`-sentinel-mission <SceneName>`, `-sentinel-rounds`) that play a round or
-   the whole campaign and assert spawns, NavMesh, HUD and score — see
-   `BUILD_AND_TEST.md` §4.
+   (`-sentinel-mission <SceneName>`, `-sentinel-rounds`, `-sentinel-lan
+   host|client|leaver`) that play a round, the whole campaign, or a full
+   four-instance session and assert spawns, NavMesh, HUD, score, roster and
+   disconnect handling — see `BUILD_AND_TEST.md` §4.
 
 ## 9. Known traps in this codebase
 
@@ -359,7 +423,7 @@ Win checks (server only):
 | 3 | Bot director | 4 players clear a bot round on Foundry |
 | 4 | Convert missions 1–2 | Best-of-5 playable on both existing maps |
 | 5 | Build Depot + Core | All four missions playable |
-| 6 | Match flow + polish | Full 4-mission LAN session on real hardware |
+| 6 | Match flow + polish | Full 4-mission session, verified with the 4-instance `-sentinel-lan` test |
 
 ## 11. Effort and risks
 

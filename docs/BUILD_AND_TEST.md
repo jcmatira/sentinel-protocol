@@ -126,7 +126,7 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 
 ---
 
-## 4. Current Phase 2–4 scope
+## 4. Current scope (Phases 2–6)
 
 - The host's **START** loads the mission through NGO; every connected client
   follows.
@@ -157,6 +157,13 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
   and pause menu bind to the player owned by that machine, not the stripped
   single-player Player.
 - **Still local:** player health/damage, enemy animations and weapon effects.
+- **Match flow (Phase 6):** `MatchFlowManager` drives the four-mission
+  rotation, each level opens with an intro card (codename · difficulty ·
+  target plus the briefing line) and radio chatter, the end banner shows the
+  match tally and the next mission, and Win/LoseScene show a session summary
+  with every mission's result. A **LEAVE SESSION** button in the pause menu
+  ends the session deliberately; losing the host returns clients to
+  `IntroMenu` instead of freezing them in the level.
 
 ### Two-machine smoke test
 
@@ -177,9 +184,10 @@ networks. If it was dismissed, add an inbound rule for UDP 7777.
 
 ### Automated smoke tests (no second PC needed)
 
-The standalone builds contain two flag-gated self-tests. They do nothing
+The standalone builds contain three flag-gated self-tests. They do nothing
 unless the flag is passed, so a normal launch is unaffected; each prints
-`[SMOKE]` / `[ROUNDS]` lines and exits 0 only when every check passed.
+`[SMOKE]` / `[ROUNDS]` / `[LAN]` lines and exits 0 only when every check
+passed.
 
 ```bash
 cd Builds/Linux   # or Builds\windows on Windows
@@ -205,6 +213,39 @@ cd Builds/Linux   # or Builds\windows on Windows
   text, the match line advancing (`ROUND 2   1 - 0`, …) and the match score
   resetting when the campaign moves to the next mission. Look for
   `[ROUNDS] RESULT: PASS` and `0` exceptions in the log.
+
+### Four-instance LAN test (`-sentinel-lan`)
+
+Runs a full four-player session over `127.0.0.1` on **one PC** — no second
+machine, no clicking. Start the host first, give it a few seconds, then start
+the three clients:
+
+```bash
+cd Builds/Linux
+
+./SentinelProtocol -batchmode -nographics -sentinel-lan host   -logFile lan_host.log &
+sleep 5
+./SentinelProtocol -batchmode -nographics -sentinel-lan client -logFile lan_c1.log &
+./SentinelProtocol -batchmode -nographics -sentinel-lan client -logFile lan_c2.log &
+./SentinelProtocol -batchmode -nographics -sentinel-lan leaver -logFile lan_c3.log &
+wait
+
+grep -h "\[LAN\] RESULT" lan_*.log
+```
+
+What each role asserts:
+
+| Role | Checks |
+|---|---|
+| `host` | starts, waits for all **4** instances to connect, loads `Level01_Foundry` through NGO, sees **4 squad avatars**, survives the leaver leaving mid-mission (roster `3/4`, still online, still in the level) |
+| `client` ×2 | connects to `127.0.0.1`, scene syncs from the host, gets its own avatar, then — when the host ends the session — returns to `IntroMenu` with **no soft-lock** |
+| `leaver` | connects, gets its avatar, then leaves from inside the mission (what **LEAVE SESSION** does) |
+
+All four print `[LAN] PASS` per check and a final `[LAN] RESULT: PASS (n
+checks)`; `wait` returns once every instance has quit. Look for four
+`RESULT: PASS` lines and `0` exceptions in every log. The host is kept
+invincible for the duration so the test cannot fail because the squad wiped
+itself while waiting.
 
 ---
 

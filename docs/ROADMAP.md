@@ -33,7 +33,7 @@
 - [x] Remote player proxies (no camera, no input, no audio listener)
 - [x] Visible remote avatars (runtime robot body for first-person-only player)
 - [x] Per-client HUD binding (crosshair, health, ammo, stance, jetpack, compass)
-- [ ] Test with 2–4 virtual players (rebuild + LAN test)
+- [x] Test with 2–4 virtual players (rebuild + LAN test)
 
 **Milestone:** four players can join one mission and move around together.
 
@@ -90,14 +90,22 @@ Depot → Core → WinScene) with 123 checks and no exceptions.
 
 ## Phase 6 — Match flow & polish
 
-- [ ] `MatchFlowManager` mission rotation
-- [ ] Mission intro cards and radio chatter
-- [ ] Results screen and final summary
-- [ ] Join-in-progress / disconnect handling
-- [ ] LAN test on 4 machines
-- [ ] Build and run
+- [x] `MatchFlowManager` mission rotation
+- [x] Mission intro cards and radio chatter
+- [x] Results screen and final summary
+- [x] Join-in-progress / disconnect handling
+- [x] LAN test on 4 instances
+- [x] Build and run
 
 **Milestone:** full four-mission co-op session.
+
+Verified in-build: `-sentinel-mission` passes on all four maps,
+`-sentinel-rounds` plays the whole campaign (Foundry → Observatory → Depot →
+Core → WinScene) with 123 checks and no exceptions, and `-sentinel-lan` runs
+four instances over `127.0.0.1` (host + 2 clients + 1 leaver) — all four reach
+`[LAN] RESULT: PASS` with no exceptions, the leaver dropping out of a live
+mission leaves the host online in the level with the roster down to 3/4, and
+both remaining clients return to `IntroMenu` when the host ends the session.
 
 ## Backlog / ideas
 

@@ -107,6 +107,14 @@ namespace Unity.FPS.Gameplay
         public bool IsRunning => CurrentOutcome == Outcome.InProgress;
 
         /// <summary>
+        /// True once the <em>mission</em> is decided, which is not the same thing as
+        /// <see cref="CurrentOutcome"/> leaving <see cref="Outcome.InProgress"/>: in a
+        /// best-of-5 that flips after every round, while the mission is still running.
+        /// Set from the match end on every role, and from the offline win/loss paths.
+        /// </summary>
+        public bool MatchOver { get; private set; }
+
+        /// <summary>
         /// Driven by <see cref="RoundManager"/>: false while the round is in its Warmup phase,
         /// which pauses the mission clock. Defaults to true so a scene without a RoundManager
         /// behaves exactly as it did before the round state machine existed.
@@ -186,47 +194,27 @@ namespace Unity.FPS.Gameplay
         /// Fallback configuration used when the mode auto-installs itself (no GameModeManager
         /// saved in the scene). It keeps every level playable even if the Level Setup tool
         /// was not run, and it never overrides values saved in the Inspector.
+        ///
+        /// The values come from <see cref="MatchFlowManager"/>, which owns the campaign table
+        /// and the rotation between missions.
         /// </summary>
         public void ApplyLevelDefaults(string sceneName)
         {
-            switch (sceneName)
-            {
-                case "Level01_Foundry":
-                    LevelNumber = 1;
-                    LevelName = "FOUNDRY";
-                    TimeLimit = 150f;
-                    NextLevelSceneName = "Level02_Observatory";
-                    CarryScoreFromPreviousLevel = false;
-                    CarryScoreToNextLevel = true;
-                    break;
+            if (!MatchFlowManager.TryGetMission(sceneName, out MatchFlowManager.MissionInfo mission))
+                return;
 
-                case "Level02_Observatory":
-                    LevelNumber = 2;
-                    LevelName = "OBSERVATORY";
-                    TimeLimit = 180f;
-                    NextLevelSceneName = "Level03_Depot";
-                    CarryScoreFromPreviousLevel = true;
-                    CarryScoreToNextLevel = true;
-                    break;
+            LevelNumber = mission.LevelNumber;
+            LevelName = mission.MapName;
+            TimeLimit = mission.TimeLimit;
 
-                case "Level03_Depot":
-                    LevelNumber = 3;
-                    LevelName = "DEPOT";
-                    TimeLimit = 210f;
-                    NextLevelSceneName = "Level04_Core";
-                    CarryScoreFromPreviousLevel = true;
-                    CarryScoreToNextLevel = true;
-                    break;
+            // "" after the last mission: the stock WinScene takes over from there.
+            string nextScene = MatchFlowManager.NextSceneAfter(sceneName);
+            NextLevelSceneName = nextScene == null || nextScene == MatchFlowManager.EndSceneName
+                ? string.Empty
+                : nextScene;
 
-                case "Level04_Core":
-                    LevelNumber = 4;
-                    LevelName = "CORE";
-                    TimeLimit = 300f;
-                    NextLevelSceneName = string.Empty;
-                    CarryScoreFromPreviousLevel = true;
-                    CarryScoreToNextLevel = true;
-                    break;
-            }
+            CarryScoreFromPreviousLevel = mission.LevelNumber > 1;
+            CarryScoreToNextLevel = true;
         }
 
         void Start()
@@ -242,6 +230,7 @@ namespace Unity.FPS.Gameplay
             ApplyLevelFlow();
 
             m_Hud = GameModeHUD.Create(this);
+            MissionChatter.Create(this);
 
             // The Microgame's NavMeshSurface can add its data a frame after the enemies'
             // NavMeshAgents initialize in a build, which logs "Failed to create agent".
@@ -254,14 +243,23 @@ namespace Unity.FPS.Gameplay
             if (CarryScoreFromPreviousLevel)
                 Score = PlayerPrefs.GetInt(ScorePrefsKey, 0);
 
-            if (string.IsNullOrEmpty(NextLevelSceneName))
-                return;
+            // The campaign table decides where a win goes: the next mission, or the WinScene
+            // after the last one. A scene the table does not know keeps its own configured
+            // NextLevelSceneName, so hand-made levels behave exactly as before.
+            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            string nextScene = MatchFlowManager.NextSceneAfter(sceneName);
+
+            if (nextScene == null)
+                nextScene = NextLevelSceneName;
+
+            if (string.IsNullOrEmpty(nextScene))
+                nextScene = MatchFlowManager.EndSceneName;
 
             GameFlowManager flow = FindAnyObjectByType<GameFlowManager>();
             if (flow != null)
-                flow.WinSceneName = NextLevelSceneName;
+                flow.WinSceneName = nextScene;
             else
-                Debug.LogWarning("[Game Mode] No GameFlowManager found; cannot route to " + NextLevelSceneName);
+                Debug.LogWarning("[Game Mode] No GameFlowManager found; cannot route to " + nextScene);
         }
 
         System.Collections.IEnumerator RecoverNavMeshAgents()
@@ -325,10 +323,19 @@ namespace Unity.FPS.Gameplay
                 PlayerPrefs.Save();
             }
 
+            // Offline the mission itself is the result; a best-of-5 is only decided once a
+            // side has won RoundsToWin rounds, which ShowRoundEndBanner records instead.
+            if (!BestOfFive)
+            {
+                MatchOver = true;
+                RecordMissionOutcome(true, 0, 0);
+            }
+
             // In a best-of-5 the round banner comes from the RoundManager the moment the
             // phase flips to RoundEnd, so the mission banner is reserved for the match end.
             if (m_Hud != null && !BestOfFive)
-                m_Hud.ShowEnd(true, "All hostile bots destroyed", Score);
+                m_Hud.ShowEnd(true, "All hostile bots destroyed", Score,
+                    MatchFlowManager.NextMissionLine(CurrentScene()));
         }
 
         void OnPlayerDeath(PlayerDeathEvent evt)
@@ -365,6 +372,10 @@ namespace Unity.FPS.Gameplay
             CurrentOutcome = (Outcome) outcome;
             Reason = (EndReason) reason;
 
+            // A best-of-5 match end reaches clients through ShowRoundEndBanner instead.
+            if (!BestOfFive)
+                MatchOver = true;
+
             if (m_Hud == null || BestOfFive)
                 return;
 
@@ -384,11 +395,23 @@ namespace Unity.FPS.Gameplay
         /// <summary>
         /// Shows the round result banner at the end of a best-of-5 round. Called by the
         /// RoundManager on both roles, so the server and the clients always show the same
-        /// text. When the round also decided the match, the mission banner is shown instead.
+        /// text. When the round also decided the match, the mission banner is shown instead
+        /// and the result is written to the session record for the final summary.
         /// </summary>
         public void ShowRoundEndBanner(bool matchOver, bool playersWon, int playerWins, int botWins)
         {
-            if (m_Hud == null || !BestOfFive)
+            if (!BestOfFive)
+                return;
+
+            // Both roles run this: the server from its own phase transition, the clients
+            // from the replicated phase, so every peer records the same session.
+            if (matchOver)
+            {
+                MatchOver = true;
+                RecordMissionOutcome(playersWon, playerWins, botWins);
+            }
+
+            if (m_Hud == null)
                 return;
 
             string reason = CurrentOutcome == Outcome.Victory
@@ -399,14 +422,25 @@ namespace Unity.FPS.Gameplay
 
             if (matchOver)
             {
-                m_Hud.ShowEnd(playersWon, reason + "   ·   MATCH " + playerWins + " - " + botWins,
-                    Score);
+                // The subtitle keeps the story reason; the detail line carries the tally
+                // and where the squad goes next.
+                m_Hud.ShowEnd(playersWon, reason, Score,
+                    MatchFlowManager.EndBannerDetail(CurrentScene(), playersWon, playerWins, botWins));
             }
             else
             {
                 m_Hud.ShowRoundResult(playersWon, reason, playerWins, botWins);
             }
         }
+
+        /// <summary>Mirrors the mission result into <see cref="MatchFlowManager"/>'s session record.</summary>
+        void RecordMissionOutcome(bool cleared, int playerWins, int botWins)
+        {
+            MatchFlowManager.RecordMission(CurrentScene(), cleared, Score, playerWins, botWins);
+        }
+
+        static string CurrentScene() =>
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
 
         void Defeat(EndReason reason)
         {
@@ -416,12 +450,21 @@ namespace Unity.FPS.Gameplay
             CurrentOutcome = Outcome.Defeat;
             Reason = reason;
 
+            // Offline the mission result is final here; in a best-of-5 the round is only
+            // one of up to five, so ShowRoundEndBanner records the match instead.
+            if (!BestOfFive)
+            {
+                MatchOver = true;
+                RecordMissionOutcome(false, 0, 0);
+            }
+
             if (m_Hud != null && !BestOfFive)
             {
                 string subtitle = reason == EndReason.TimeExpired
                     ? "The clock ran out."
                     : "You were eliminated.";
-                m_Hud.ShowEnd(false, subtitle, Score);
+                // No "next mission" line on a loss: the campaign stops here.
+                m_Hud.ShowEnd(false, subtitle, Score, string.Empty);
             }
 
             if (reason == EndReason.TimeExpired)

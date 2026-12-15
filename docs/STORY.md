@@ -196,8 +196,21 @@ final line is simple:
 ## How the story reaches the player
 
 - **Mission intro cards** — title, target, one line of briefing, difficulty.
+  **Built (Phase 6):** every level opens with a card carrying the codename,
+  difficulty and target (`COLD START · RECRUIT · TARGET drone assembly line`)
+  over the quoted briefing line, pulled from `MatchFlowManager`'s campaign
+  table so the words on screen always match this bible.
 - **Radio chatter** — short squad lines at mission start, mid-round and on
-  victory/defeat.
+  victory/defeat. **Built (Phase 6):** `MissionChatter` plays the opening
+  beat when the level opens, a mid-fight beat once half the wave is down, and
+  the victory/defeat line when the mission itself is decided. Lines arrive as
+  in-game toasts through the Microgame's notification system. SENTINEL's cold
+  PA announcements (`"Unauthorized biological assets detected. Correction
+  scheduled."`) are part of the same table.
+- **End-of-mission summary** — **built (Phase 6):** the mission banner's
+  detail line reports the match tally and where the squad goes next
+  (`NEXT DEAD SIGNAL · OBSERVATORY`, or `OPERATION BLACKOUT COMPLETE`), and
+  Win/LoseScene list every mission's result with the session score.
 - **Environmental storytelling** — evacuation notices, machine propaganda,
   skeletal remains, "biological asset" stamps.
 - **SENTINEL itself** — occasional cold announcements over the facility PA:

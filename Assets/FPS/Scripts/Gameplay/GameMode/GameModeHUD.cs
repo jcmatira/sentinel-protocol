@@ -31,9 +31,12 @@ namespace Unity.FPS.Gameplay
         Text m_BannerTitle;
         Text m_BannerSubtitle;
         Text m_BannerScore;
+        Text m_BannerDetail;
 
         CanvasGroup m_IntroGroup;
-        float m_IntroTimer = 4f;
+        Text m_IntroCodename;
+        Text m_IntroBriefing;
+        float m_IntroTimer = 6f;
 
         Text m_PhaseText;
         RoundManager m_Round;
@@ -103,6 +106,8 @@ namespace Unity.FPS.Gameplay
         {
             Canvas canvas;
             BuildCanvas(out canvas);
+
+            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
 
             // ---------- mission panel (top right) ----------
             RectTransform panel = CreateRect("Mission Panel", canvas.transform);
@@ -202,10 +207,17 @@ namespace Unity.FPS.Gameplay
             SetRect(m_BannerScore.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), new Vector2(0f, -55f), new Vector2(1500f, 40f));
 
+            // Match tally + where the squad goes next. Empty for a single-player result.
+            m_BannerDetail = CreateText("Detail", banner, 19, FontStyle.Bold, TextAnchor.MiddleCenter,
+                k_Accent, string.Empty);
+            SetRect(m_BannerDetail.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -102f), new Vector2(1700f, 32f));
+            AddShadow(m_BannerDetail);
+
             // ---------- level intro (fades away a few seconds after the level starts) ----------
             RectTransform intro = CreateRect("Level Intro", canvas.transform);
             SetRect(intro, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, 150f), new Vector2(1200f, 170f));
+                new Vector2(0f, 175f), new Vector2(1300f, 230f));
 
             m_IntroGroup = intro.gameObject.AddComponent<CanvasGroup>();
             m_IntroGroup.alpha = 1f;
@@ -224,10 +236,31 @@ namespace Unity.FPS.Gameplay
                 new Vector2(0f, -24f), new Vector2(0f, 66f));
             AddShadow(level);
 
+            // Operation codename, difficulty and target come from the campaign table, so the
+            // card reads the same as the story bible. Scenes outside the table keep the
+            // plain objective line only.
+            MatchFlowManager.TryGetMission(sceneName, out MatchFlowManager.MissionInfo missionInfo);
+
+            if (!string.IsNullOrEmpty(missionInfo.SceneName))
+            {
+                m_IntroCodename = CreateText("Codename", intro, 18, FontStyle.Bold, TextAnchor.UpperCenter,
+                    k_Accent, missionInfo.Codename + "   ·   " + missionInfo.Difficulty +
+                             "   ·   TARGET  " + missionInfo.Target);
+                SetRect(m_IntroCodename.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                    new Vector2(0.5f, 1f), new Vector2(0f, -94f), new Vector2(0f, 26f));
+                AddShadow(m_IntroCodename);
+
+                m_IntroBriefing = CreateText("Briefing", intro, 17, FontStyle.Italic, TextAnchor.UpperCenter,
+                    k_Text, "\u201C" + missionInfo.Briefing + "\u201D");
+                SetRect(m_IntroBriefing.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                    new Vector2(0.5f, 1f), new Vector2(0f, -124f), new Vector2(1180f, 46f));
+                AddShadow(m_IntroBriefing);
+            }
+
             Text introObjective = CreateText("Objective", intro, 20, FontStyle.Normal,
                 TextAnchor.UpperCenter, k_Muted, m_Mode.ObjectiveText);
             SetRect(introObjective.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0f, -96f), new Vector2(0f, 30f));
+                new Vector2(0.5f, 1f), new Vector2(0f, -174f), new Vector2(0f, 30f));
             AddShadow(introObjective);
 
             // ---------- round phase: the Warmup countdown, shown below the level intro ----------
@@ -372,6 +405,7 @@ namespace Unity.FPS.Gameplay
             m_BannerTitle.color = playersWon ? k_Success : k_Danger;
             m_BannerSubtitle.text = reason;
             m_BannerScore.text = "MATCH   " + playerWins + "  -  " + botWins;
+            m_BannerDetail.text = string.Empty;
 
             m_BannerOverlay.color = playersWon
                 ? new Color(0.01f, 0.05f, 0.03f, 0.55f)
@@ -380,7 +414,11 @@ namespace Unity.FPS.Gameplay
             m_BannerGroup.alpha = 0f;
         }
 
-        public void ShowEnd(bool victory, string reason, int score)
+        /// <summary>
+        /// End-of-mission banner. <paramref name="detail"/> carries the match tally and the
+        /// next mission's codename; it is empty for a single-player result with nothing to add.
+        /// </summary>
+        public void ShowEnd(bool victory, string reason, int score, string detail = null)
         {
             m_EndShown = true;
 
@@ -394,6 +432,7 @@ namespace Unity.FPS.Gameplay
             m_BannerTitle.color = victory ? k_Success : k_Danger;
             m_BannerSubtitle.text = reason;
             m_BannerScore.text = "FINAL SCORE  " + score.ToString("0000");
+            m_BannerDetail.text = string.IsNullOrEmpty(detail) ? string.Empty : detail;
 
             m_BannerOverlay.color = victory
                 ? new Color(0.01f, 0.05f, 0.03f, 0.55f)
